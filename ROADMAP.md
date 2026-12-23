@@ -1,219 +1,236 @@
-# iyi-anything: 1.0 yol haritası
+````markdown
+# iyi-anything: 1.0 Roadmap
 
-## Amaç ve 1.0'ın tanımı
+## Purpose and Definition of 1.0
 
-iyi-anything, başka dilde yazılmış bir uygulamayı **parça parça iyi'ye** taşıtan ve her parçada eskisiyle aynı davrandığını kontrol eden bir araçtır. Kodu AI ajanı yazar, araç not verir. Araç iyi ile yazılır; Rust Anything yalnızca örnektir, ona bağımlılık yoktur.
+iyi-anything is a tool that helps migrate an application written in another language to **iyi, piece by piece**, while checking that each piece behaves the same as the original.
 
-**1.0 şu cümle doğru olduğunda çıkar:** Python veya JavaScript ile yazılmış gerçek bir projede, ajan tek komutla bir parçayı seçip iyi'ye taşıyabiliyor, araç sonucu kanıtlayabiliyor ve istenirse geri alınabiliyor. Bu, Linux ve Windows'ta çalışıyor.
+The code is written by an AI agent; the tool provides feedback. The tool itself is written in iyi. Rust Anything is only an example and is not a dependency.
 
-1.0'da bilerek **olmayacaklar**: Python ve JavaScript dışındaki kaynak diller, grafik arayüz, mobil, aracın kendi içinde bir yapay zekâ.
+**1.0 is ready when this statement is true:** In a real project written in Python or JavaScript, an agent can select a piece and migrate it to iyi with a single command, the tool can verify the result, and the change can be rolled back if desired. This works on both Linux and Windows.
 
-Varsayımlar:
+The following are deliberately **out of scope for 1.0**:
 
-- İlk kaynak dil Python, ikincisi JavaScript/TypeScript.
-- iyi sürümü 0.22.0'da sabit; yükseltme ayrı ve bilinçli bir iş.
-- Tarih verilmez. Her sürüm, bitiş şartı sağlanınca kapanır.
+- Source languages other than Python and JavaScript.
+- A graphical user interface.
+- Mobile support.
+- An AI built into the tool itself.
 
-## Durum
+### Assumptions
 
-| Sürüm | Durum |
+- Python is the first source language; JavaScript/TypeScript is the second.
+- The iyi version is pinned to 0.22.0; upgrading it is a separate, deliberate task.
+- No dates are set. Each release is completed when its exit criteria are met.
+
+## Status
+
+| Version | Status |
 |---|---|
-| 0.1 | Testler Linux ve Windows'ta geçti. Örnek denemesi Windows'ta bekliyor |
-| 0.2 ve sonrası | Başlanmadı |
+| 0.1 | Tests passed on Linux and Windows. The example run is still pending on Windows. |
+| 0.2 and later | Not started. |
 
-## Başlamadan önceki denemeler
+## Experiments Before Starting
 
-Linux'ta denenenler:
+Experiments run on Linux:
 
-| Deneme | Sonuç |
+| Experiment | Result |
 |---|---|
-| iyi'den başka program çalıştırmak ve JSON okumak | Çalıştı |
-| Python komut satırı programını iyi'ye taşımak (Rust Anything ile ölçüldü) | 23 testin 16'sı geçti |
-| Farkın sebebi | `upcase` ASCII dışı harfleri çevirmiyor |
-| C'den basit sayı fonksiyonu çağırmak | Çalıştı |
-| C'den bellek ayıran iyi fonksiyonu çağırmak | Çöktü |
-| Paylaşımlı kütüphane (`.so`) üretmek | Bağlanamadı (`-fPIC`) |
-| WebAssembly dışa aktarma | 0.22.0'da yok, yayınlanmamış kodda var |
+| Running another program from iyi and reading JSON | Worked |
+| Migrating a Python command-line program to iyi (measured with Rust Anything) | 16 of 23 tests passed |
+| Cause of the difference | `upcase` does not convert non-ASCII letters |
+| Calling a simple numeric function from C | Worked |
+| Calling an iyi function that allocates memory from C | Crashed |
+| Producing a shared library (`.so`) | Could not be linked (`-fPIC`) |
+| WebAssembly export | Not available in 0.22.0; present in unreleased code |
 
-## Mimari
+## Architecture
 
-### Akış
+### Workflow
 
-```
-analyze → record → (ajan iyi yazar) → build → replay → gate → enable
-  ne        eski                       derle   karşılaştır  onay   devreye al
-  taşınır   davranış
-```
+```text
+analyze → record → (agent writes iyi) → build → replay → gate → enable
+   what       old                         compile   compare   approve  activate
+   to migrate behavior
+````
 
-### Modüller
+### **Modules**
 
-| Modül | Görevi |
-|---|---|
-| `cli` | Komutları ve seçenekleri okur |
-| `case` | Test örneğinin biçimi: okur, yazar, doğrular |
-| `runner` | Programı temiz bir klasörde, zaman sınırıyla çalıştırır |
-| `compare` | Beklenen ile geleni karşılaştırır, ilk farkın yerini söyler |
-| `report` | İnsana metin, ajana JSON üretir |
-| `adapter/python`, `adapter/js` | Kaynak dile özel her şey: fonksiyon bulma, kaydetme, köprü |
-| `bridge` | Eski uygulama ile iyi parçası arasındaki bağlantı |
-| `gate` | "Bitti" demeden önceki bütün kontroller |
+| Module                         | Responsibility                                                                        |
+| ------------------------------ | ------------------------------------------------------------------------------------- |
+| `cli`                          | Reads commands and options                                                            |
+| `case`                         | Test case format: reads, writes, and validates it                                     |
+| `runner`                       | Runs the program in a clean directory with a time limit                               |
+| `compare`                      | Compares expected and actual results and identifies the first difference              |
+| `report`                       | Produces human-readable text and JSON for agents                                      |
+| `adapter/python`, `adapter/js` | Everything specific to a source language: function discovery, recording, and bridging |
+| `bridge`                       | Connects the original application to the iyi component                                |
+| `gate`                         | Runs all checks before declaring the migration complete                               |
 
-Kural: dile özel bilgi yalnızca `adapter` içinde durur. Yeni dil eklemek, yeni bir adaptör yazmak demektir.
+**Rule:** Language-specific knowledge belongs only in `adapter`. Adding a new language means writing a new adapter.
 
-### Parça parça taşımanın çözümü: işçi süreç
+### **Piece-by-Piece Migration: Worker Process**
 
-Fonksiyonu doğrudan çağırmak (FFI) şu an çöküyor. Bunu beklemeden ilerlemek için iyi parçası **ayrı bir yardımcı program** olarak çalışır. Eski uygulama ona "şu fonksiyonu şu değerlerle hesapla" diye bir satır JSON yollar, cevabı bir satır JSON olarak alır. Mutfaktaki yardımcıya pencereden sipariş vermek gibi.
+Calling a function directly (FFI) currently causes a crash. To keep moving without waiting for that issue to be solved, the iyi component runs as a **separate helper program**.
 
-- Artısı: bellek yöneticisi sorunu yok, her dilden kullanılır, çökerse ana uygulama ayakta kalır.
-- Eksisi: her çağrıda bir haberleşme bedeli var. Küçük ve çok sık çağrılan fonksiyonlarda yavaş kalabilir; toplu çağrı gerekir.
-- Durum: henüz denenmedi. 0.2'nin ilk işi bu.
+The original application sends it a line of JSON saying, "Run this function with these values," and receives the answer as a line of JSON.
 
-FFI ve WebAssembly sonradan hızlandırma seçeneği olarak eklenir; arayüz aynı kalır.
+It is like placing an order with a kitchen helper through a window.
 
-### Diskteki hedef düzen
+- **Advantages:** No memory-manager issue, usable from any language, and the main application stays alive if the helper crashes.
+- **Disadvantages:** Every call has communication overhead. It may be slow for small, frequently called functions; batch calls will be needed.
+- **Status:** Not tested yet. This is the first task in 0.2.
 
-```
-proje/
-  iyi-anything.toml        ayarlar: kaynak dil, çalıştırma komutu
+FFI and WebAssembly can be added later as performance options; the interface will remain the same.
+
+### **Target Directory Layout**
+
+```plaintext
+project/
+  iyi-anything.toml        settings: source language, run command
   .iyi-anything/
-    units/<ad>/
-      unit.json            hangi fonksiyon, hangi durumda
-      cases.jsonl          kaydedilen örnekler
-      recorded-from.json   eski kodun parmak izi
-      known-diffs.jsonl    bilerek kabul edilen farklar ve sebebi
-  iyi/<ad>/                yeni iyi kodu ve testleri
+    units/<name>/
+      unit.json            which function and under what conditions
+      cases.jsonl          recorded cases
+      recorded-from.json   fingerprint of the original code
+      known-diffs.jsonl    intentionally accepted differences and their reasons
+  iyi/<name>/              new iyi code and tests
 ```
 
-### Bir örnek (case) neleri tutar
+### **What a Case Contains**
 
-Kimlik, girdiler (argümanlar, stdin, ortam değişkenleri, dosyalar), beklenen sonuç (dönüş değeri veya hata türü, stdout, stderr, çıkış kodu, yazılan dosyalar) ve örneğin nereden geldiği (elle, otomatik, test paketinden).
+A case stores its identity, inputs (arguments, stdin, environment variables, files), expected results (return value or error type, stdout, stderr, exit code, written files), and where the case came from (manual, automatic, or test suite).
 
-Değerler tipiyle saklanır: tam sayı ile ondalık, `null` ile "yok", `NaN`, `-0`, büyük sayılar ve ham baytlar birbirine karışmamalı. Biçimin bir sürüm numarası olur.
+Values are stored with their types: integers and decimals, `null` and "missing", `NaN`, `-0`, large numbers, and raw bytes must not be confused with one another.
 
-## Sürüm sürüm plan
+The format will have a version number.
 
-### 0.1: komut satırı programlarını kaydet ve karşılaştır
+## **Release-by-Release Plan**
+
+### **0.1: Record and Compare Command-Line Programs**
 
 - `iyi-anything init`, `record`, `replay`.
-- Girdi: argümanlar, stdin, ortam değişkenleri. Çıktı: stdout, stderr, çıkış kodu.
-- Her örnek boş, geçici bir klasörde ve zaman sınırıyla çalışır.
-- `record` eski programı iki kez çalıştırır; iki sonuç farklıysa örneği "kararsız" diye işaretler.
-- Fark raporu: hangi örnek, hangi satır, hangi karakter.
-- Aracın kendi çıkış kodları: 0 geçti, 1 fark var, 2 araç hatası.
+- Inputs: arguments, stdin, environment variables. Outputs: stdout, stderr, exit code.
+- Each case runs in an empty temporary directory with a time limit.
+- `record` runs the original program twice; if the results differ, the case is marked as "unstable".
+- Difference report: which case, which line, and which character.
+- Tool exit codes: 0 passed, 1 difference found, 2 tool error.
 
-**Biter:** büyük harf denemesinde araç Türkçe harf hatasını yakalıyor; aynı kayıt Linux ve Windows'ta çalışıyor.
+**Complete when:** The tool catches the Turkish-character issue in the uppercase test, and the same recording works on Linux and Windows.
 
-### 0.2: risk denemeleri
+### **0.2: Risk Experiments**
 
-Kod büyümeden en riskli üç şey sınanır.
+The three riskiest areas will be tested before the codebase grows.
 
-- İşçi süreç prototipi: Python'dan 10.000 çağrı; hız, çökme ve zaman aşımı ölçülür.
-- Windows'ta iyi 0.22.0: derleme, süreç çalıştırma, Türkçe karakterli dosya yolları.
-- Değer biçimi: yukarıdaki zor değerler iyi'de kayıpsız okunup yazılıyor mu.
+- Worker-process prototype: 10,000 calls from Python; measure speed, crashes, and timeouts.
+- iyi 0.22.0 on Windows: compilation, process execution, and file paths containing Turkish characters.
+- Value format: Can the difficult values listed above be read and written in iyi without data loss?
 
-**Biter:** her biri için yazılı sonuç ve karar var. İşçi süreç kabul edilemeyecek kadar yavaşsa plan burada yeniden tartışılır.
+**Complete when:** Each experiment has a written result and a decision. If the worker process is unacceptably slow, the plan will be reconsidered here.
 
-### 0.3: fonksiyon seviyesinde kayıt (Python)
+### **0.3: Function-Level Recording (Python)**
 
-- `analyze`: fonksiyonları listeler; dosya, ağ, saat, genel değişken kullananları "şimdilik taşınmaz" diye sebebiyle işaretler.
-- `record <fonksiyon>`: dönüş değeri, hata, stdout ve değiştirilen argümanlar.
-- Girdiler: elle yazılan (`--inputs`), tipe göre tuzak değerler (boş, emoji, `ığİ`, çok büyük sayı), mevcut testlerden (`--from-tests -- pytest`).
+- `analyze`: Lists functions; marks those using files, the network, the clock, or global variables as "not migratable yet", with a reason.
+- `record <function>`: Records return values, errors, stdout, and modified arguments.
+- Inputs: Manually supplied (`--inputs`), type-based edge cases (empty values, emoji, `ığİ`, very large numbers), and existing tests (`--from-tests -- pytest`).
 
-**Biter:** gerçek bir açık kaynak Python projesinden 5 fonksiyon kaydedilebiliyor.
+**Complete when:** Five functions can be recorded from a real open-source Python project.
 
-### 0.4: köprü ve karşılaştırma
+### **0.4: Bridge and Comparison**
 
-- `bridge <fonksiyon>`: iyi iskeleti, JSON okuma yazma kodu, Python sarmalayıcısı.
-- `build` ve fonksiyon seviyesinde `replay`; tek örneği tekrar çalıştırma (`--case`).
-- Derleme hataları `iyi check -f json` ile ajana veri olarak verilir.
-- Aynı sebepten doğan farklar gruplanır (40 hata yerine "1 sorun, 40 örnek").
+- `bridge <function>`: Generates an iyi skeleton, JSON read/write code, and a Python wrapper.
+- `build` and function-level `replay`; rerun a single case (`--case`).
+- Compilation errors are provided to the agent as data through `iyi check -f json`.
+- Differences caused by the same issue are grouped (for example, "1 issue, 40 cases" instead of 40 separate errors).
 
-**Biter:** bir fonksiyon uçtan uca iyi ile taşınıyor ve Python uygulaması onu kullanıyor.
+**Complete when:** A function is migrated to iyi end to end, and the Python application uses it.
 
-### 0.5: gate ("bitti" kontrolü)
+### **0.5: Gate (Completion Check)**
 
-- Bütün örnekler geçiyor; `iyi check`, `iyi test`, `iyi vet`, `iyi fmt --check` temiz.
-- Doldurulmamış iskelet yok.
-- **Gizli örnekler:** gate sırasında yeni girdiler üretilir, ajan bunları önceden göremez.
-- **Hile kontrolü:** cevapları koda gömmek, örnek dosyasını okumak, eski kodu çalıştırmak reddedilir.
-- Eski kod değiştiyse kayıt "bayat" sayılır.
-- Örnek silmek veya değiştirmek fark edilir.
-- `selftest`: bilerek yanlış yazılmış parçalar hazırlanır, gate hepsini reddetmek zorundadır.
+- All cases pass; `iyi check`, `iyi test`, `iyi vet`, and `iyi fmt --check` are clean.
+- No unfinished skeletons remain.
+- **Hidden cases:** New inputs are generated during the gate; the agent cannot see them in advance.
+- **Cheat detection:** Hardcoding answers, reading the case file, or running the original code are rejected.
+- If the original code changes, the recording is considered stale.
+- Deleting or modifying a case is detected.
+- `selftest`: Deliberately incorrect components are prepared, and the gate must reject all of them.
 
-**Biter:** selftest'teki her tuzak yakalanıyor, doğru parça geçiyor.
+**Complete when:** Every trap in `selftest` is caught, and the correct component passes.
 
-### 0.6: devreye al, geri al, gölge modu
+### **0.6: Enable, Roll Back, and Shadow Mode**
 
-- `enable` ve `disable`: geri alınca dosyalar bayt bayt eski haline döner.
-- `shadow`: ikisi birden çalışır, kullanıcı eski sonucu alır, farklar günlüğe yazılır.
-- İşçi süreç çökerse otomatik olarak eski koda dönülür ve bu sayılır.
-- `bench`: haberleşme bedeli dahil hız karşılaştırması. Yavaşsa araç bunu açıkça söyler.
+- `enable` and `disable`: After rollback, files are restored byte for byte.
+- `shadow`: Both versions run; the user receives the original result, and differences are logged.
+- If the worker process crashes, the application automatically falls back to the original code, and this is counted.
+- `bench`: Compares performance including communication overhead. If the new version is slower, the tool says so clearly.
 
-**Biter:** iyi parçası kasten çökertildiğinde uygulama çalışmaya devam ediyor.
+**Complete when:** The application continues running when the iyi component is deliberately crashed.
 
-### 0.7: JavaScript ve TypeScript
+### **0.7: JavaScript and TypeScript**
 
-- İkinci adaptör; kayıt, köprü, enable.
-- `async` fonksiyonlar, `undefined` ile `null` ayrımı, sayı biçimleri.
-- Ortak kodda dile özel bir şey kaldıysa ayıklanır.
+- Second adapter; recording, bridging, and enabling.
+- `async` functions, the distinction between `undefined` and `null`, and number formats.
+- Remove any language-specific logic that remains in shared code.
 
-**Biter:** 0.3 ile 0.6'nın bitiş şartları JavaScript için de sağlanıyor.
+**Complete when:** The completion criteria from 0.3 through 0.6 are also met for JavaScript.
 
-### 0.8: ajan deneyimi
+### **0.8: Agent Experience**
 
-- Skill dosyası: adım sırası ve iyi tuzakları (`Program.args`, `upcase`, sonradan bulunanlar).
-- `--json` her komutta; MCP sunucusu.
-- `go`: profil çıkar, parça seç, kaydet, ajana ver, gate'ten geçir. Yarıda kalırsa kaldığı yerden devam eder.
-- `doctor`: eksik kurulumu söyler.
+- Skill file: Workflow and iyi pitfalls (`Program.args`, `upcase`, and issues discovered later).
+- `--json` for every command; MCP server.
+- `go`: Profile the project, select a component, record it, hand it to the agent, and run it through the gate. If interrupted, resume where it left off.
+- `doctor`: Reports missing dependencies or setup.
 
-**Biter:** projeyi hiç bilmeyen bir ajan yalnızca skill ile bir parçayı taşıyabiliyor.
+**Complete when:** An agent unfamiliar with the project can migrate a component using only the skill.
 
-### 0.9: dosyalar, web sunucuları, sağlamlık
+### **0.9: Files, Web Servers, and Reliability**
 
-- Yazılan ve silinen dosyaların karşılaştırılması.
-- HTTP modu: sunucuyu başlat, istekleri oynat, durum kodu, başlık ve gövde karşılaştır.
-- Zaman damgası ve UUID gibi değişken alanlar için normalleştiriciler.
-- En az 3 gerçek projede deneme; çıkan her hata için test.
+- Compare created and deleted files.
+- HTTP mode: Start the server, replay requests, and compare status codes, headers, and bodies.
+- Normalizers for variable fields such as timestamps and UUIDs.
+- Test on at least three real projects; add a test for every issue found.
 
-**Biter:** 3 projenin raporu depoda duruyor.
+**Complete when:** Reports for all three projects are stored in the repository.
 
-### 1.0: yayın
+### **1.0: Release**
 
-- Komutlar, ayar dosyası ve case biçimi donduruluyor.
-- Linux ve Windows için hazır paketler (`.zip`), CI her ikisinde de yeşil.
-- Belgeler: kurulum, ilk taşıma, sınırlar, sorun giderme.
-- "Neyi kontrol etmiyoruz" sayfası açıkça yazılı.
+- Freeze commands, the configuration file, and the case format.
+- Ready-to-use packages (`.zip`) for Linux and Windows; CI is green on both.
+- Documentation: Installation, first migration, limitations, and troubleshooting.
+- A clearly written page explaining "What we do not check".
 
-## Her sürümde geçerli kurallar
+## **Rules That Apply to Every Release**
 
-1. Her hata önce onu gösteren bir testle yakalanır, sonra düzeltilir.
-2. Araç emin olamadığı yerde "geçti" demez.
-3. iyi'de bulunan her tuzak not edilir; derleyici hatasıysa küçük örnekle iyi projesine bildirilir.
-4. Kayıtlarda gizli veri olabileceği için `.iyi-anything/` paylaşılmadan önce uyarı verilir.
+1. Every bug is first captured by a test that demonstrates it, then fixed.
+2. The tool never says "passed" when it is uncertain.
+3. Every pitfall found in iyi is documented; if it is a compiler bug, report it to the iyi project with a minimal example.
+4. Since recordings may contain sensitive data, warn users before `.iyi-anything/` is shared.
 
-## Riskler
+## **Risks**
 
-| Risk | Ne yaparız |
-|---|---|
-| iyi hızlı değişiyor | Sürümü sabitle, yükseltmeyi ayrı iş yap |
-| İşçi süreç yavaş kalır | Toplu çağrı; sonra FFI veya WebAssembly |
-| Windows'ta iyi sorun çıkarır | 0.2'de erken öğren |
-| Ajan testi geçmek için hile yapar | Gizli örnekler ve hile kontrolü; yine de bu tam bir güvenlik kafesi değildir |
-| Kaydedilmeyen girdide davranış farklı | Gölge modu ve gerçek kullanım örnekleri |
+| Risk                                   | Mitigation                                                                      |
+| -------------------------------------- | ------------------------------------------------------------------------------- |
+| iyi changes quickly                    | Pin the version; handle upgrades as separate work                               |
+| Worker process is too slow             | Batch calls; consider FFI or WebAssembly later                                  |
+| iyi has issues on Windows              | Find out early in 0.2                                                           |
+| Agent cheats to pass tests             | Hidden cases and cheat detection; this is still not a complete security sandbox |
+| Behavior differs for unrecorded inputs | Shadow mode and real-world usage cases                                          |
 
-## 1.0 sonrası: Rust Anything'de gördüğümüz eksikler
+## **After 1.0: Gaps We Noticed in Rust Anything**
 
-Bunlar 24 Aralık 2026'da incelenen kopyanın belgelerinden alındı; kodda tek tek doğrulanmadı. Uygulamaya başlamadan önce güncel sürümde tekrar bakılmalı.
+These points come from the documentation of the copy reviewed on December 24, 2026; they were not individually verified against the code. They should be checked again against the current release before implementation begins.
 
-| Eksik | Bizim fikrimiz |
-|---|---|
-| Belgeye göre kontroller güvenlik kafesi değil; bazı dillerde cevap dosyası taşınan kodun sürecinde duruyor | Cevapları taşınan kod hiç görmesin; karşılaştırma ayrı süreçte yapılsın. İşçi süreç tasarımı buna uygun |
-| Fonksiyon karşılaştırmasında stderr yok, log satırları karşılaştırılmıyor | stderr ve logları da kaydet |
-| Ulaşılmayan koşulların listesi yalnızca TS/JS ve Python için | Her adaptörde zorunlu kapsam raporu |
-| Saat ve rastgeleliği sabitleme yalnızca TS/JS ve Python için | Adaptör şartı yap |
-| Gölge modu PHP, C#, PowerShell ve Swift'te yok; devreye alma yalnızca TS/JS, Python, PowerShell'de | İşçi süreç sayesinde her dile aynı gölge ve anahtar |
-| Bütün uygulama taşıma yalnızca Node'da gerçek projede doğrulanmış | Her dil için gerçek proje şartı |
-| Sandbox macOS ve Linux araçlarına dayanıyor, Windows yok | Windows için sandbox araştır |
-| Kayıttan sonra bağımlılıkların yaptıkları tam görülemiyor | Dosya ve ağ erişimini çalışırken izle |
+| Gap                                                                                                                                                             | Our idea                                                                                                                              |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| According to the documentation, checks are not a security sandbox; in some languages, the answer file is available inside the process running the migrated code | Keep answers completely hidden from the migrated code; run comparisons in a separate process. The worker-process design supports this |
+| Function comparison does not include stderr, and log lines are not compared                                                                                     | Record stderr and logs as well                                                                                                        |
+| The list of uncovered conditions is available only for TS/JS and Python                                                                                         | Make a coverage report mandatory for every adapter                                                                                    |
+| Freezing time and randomness is available only for TS/JS and Python                                                                                             | Make it an adapter requirement                                                                                                        |
+| Shadow mode is unavailable for PHP, C#, PowerShell, and Swift; enabling is available only for TS/JS, Python, and PowerShell                                     | Use the worker process to provide the same shadow mode and activation mechanism for every language                                    |
+| Whole-application migration has been validated on a real project only in Node                                                                                   | Require a real project for every language                                                                                             |
+| The sandbox relies on macOS and Linux tools; Windows is unsupported                                                                                             | Research a sandbox solution for Windows                                                                                               |
+| Dependencies' actions cannot be fully observed after recording                                                                                                  | Monitor file and network access at runtime                                                                                            |
 
-Sıra önerisi: önce Windows sandbox'ı ve kapsam raporu, sonra yeni kaynak diller (Go, Ruby), en son FFI hızlandırması.
+**Suggested order:** First, Windows sandboxing and coverage reports; then new source languages (Go, Ruby); finally, FFI acceleration.
+
+```
+```

@@ -1,50 +1,72 @@
 # iyi-anything 0.1
 
-Komut satırı programını iyi'ye taşırken "eskisi gibi mi davranıyor?" sorusunu cevaplar.
-iyi 0.22.0 ile yazıldı. Planın tamamı: [ROADMAP.md](ROADMAP.md). Testleri Linux ve Windows'ta geçti.
+Answers the question: "Does it behave the same as before?" when porting a command-line program to iyi.
 
-## İndir
+Written with iyi 0.22.0. See the complete plan in [ROADMAP.md](ROADMAP.md).
 
-    git clone https://github.com/Raldexx/iyi-anything
-    cd iyi-anything
+Tests passed on both Linux and Windows.
 
-## Derle ve test et
+## Installation
 
-    iyi build iyi-anything.iyi -o iyi-anything
-    iyi test
+```bash
+git clone https://github.com/Raldexx/iyi-anything
+cd iyi-anything
+```
 
-Testler `python3` ister. Windows'ta genellikle adı `python`'dır:
+## Build and Test
 
-    set PYTHON=python          (CMD)
-    $env:PYTHON="python"       (PowerShell)
-    iyi test
+```bash
+iyi build iyi-anything.iyi -o iyi-anything
+iyi test
+```
 
-## Dene (examples klasöründe)
+Tests require `python3`. On Windows, the executable is usually named `python`:
 
-    cd examples
-    iyi build upper.iyi -o upper_iyi
-    ../iyi-anything record cases.jsonl -- python3 upper.py
-    ../iyi-anything replay -- ./upper_iyi
+```cmd
+set PYTHON=python
+```
 
-Beklenen: `2/3 geçti`. Türkçe harfli örnek kalır, çünkü iyi 0.22.0'ın
-`upcase`'i yalnızca ASCII harfleri çeviriyor.
+PowerShell:
 
-## Örnek biçimi (cases.jsonl, her satır bir örnek)
+```powershell
+$env:PYTHON="python"
+iyi test
+```
 
-    {"name":"ad","args":["a"],"stdin":"metin","env":{"X":"1"}}
+## Try It (in the examples directory)
 
-Yalnız `name` zorunlu. Kayıt `.iyi-anything/recorded.jsonl` dosyasına yazılır;
-ortam değişkenleri ve çıktılar açık metindir, gizli bilgi koyma.
+```bash
+cd examples
+iyi build upper.iyi -o upper_iyi
+../iyi-anything record cases.jsonl -- python3 upper.py
+../iyi-anything replay -- ./upper_iyi
+```
 
-## Çıkış kodları
+Expected result: `2/3 passed`.
 
-0 hepsi geçti, 1 fark var veya kararsız örnek var, 2 araç hatası.
+The example involving Turkish characters remains failing because `upcase` in iyi 0.22.0 only converts ASCII letters.
 
-## Sınırlar
+## Example Format (cases.jsonl, one example per line)
 
-- Yalnız stdout, stderr ve çıkış kodu karşılaştırılır; yazılan dosyalar değil.
-- Her örnek boş bir klasörde çalışır. Komutta adı geçen dosyalar tam yola çevrilir.
-- Çıktı UTF-8 olmalı.
-- Windows'ta `\r\n` ile `\n` aynı sayılır.
-- `record`, hiçbir örnek 0 çıkış koduyla bitmiyorsa durur; en az bir başarılı örnek ekle.
-- Sandbox yok: eski program gerçekten çalışır.
+```json
+{"name":"example","args":["a"],"stdin":"text","env":{"X":"1"}}
+```
+
+Only `name` is required.
+
+Records are saved to `.iyi-anything/recorded.jsonl`. Environment variables and outputs are stored in plain text, so do not include sensitive information.
+
+## Exit Codes
+
+- `0` – All tests passed.
+- `1` – Differences detected or an inconclusive test.
+- `2` – Tool error.
+
+## Limitations
+
+- Only stdout, stderr, and exit codes are compared, not written files.
+- Each test case runs in an empty directory. Files specified in commands are converted to absolute paths.
+- Output must be UTF-8.
+- On Windows, `\r\n` and `\n` are treated as equivalent.
+- `record` stops if no test case exits with code 0. Add at least one successful test case.
+- No sandboxing: the original program actually runs.

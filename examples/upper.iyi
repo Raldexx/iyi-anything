@@ -1,0 +1,2 @@
+puts Program.args.size
+Program.args.each { |w| puts w.upcase }

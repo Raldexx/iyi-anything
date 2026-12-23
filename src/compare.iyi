@@ -1,0 +1,31 @@
+# Beklenen ile geleni karşılaştırır, ilk farkın yerini söyler.
+module src/compare
+
+import src/case::{Outcome}
+
+def first_difference(stream : String, expected : String, actual : String) : String
+  got = [] of Char
+  actual.each_char { |c| got << c }
+  line = 1
+  column = 1
+  index = 0
+  expected.each_char do |want|
+    break if index >= got.size || got[index] != want
+    if want == '\n'
+      line += 1
+      column = 1
+    else
+      column += 1
+    end
+    index += 1
+  end
+  "#{stream} satır #{line}, karakter #{column}\n    beklenen: #{expected.inspect}\n    gelen:    #{actual.inspect}"
+end
+
+# Aynıysa nil.
+pub def difference(expected : Outcome, actual : Outcome) : String?
+  return "çıkış kodu: beklenen #{expected.code}, gelen #{actual.code}\n    stderr: #{actual.stderr.inspect}" if expected.code != actual.code
+  return first_difference("stdout", expected.stdout, actual.stdout) if expected.stdout != actual.stdout
+  return first_difference("stderr", expected.stderr, actual.stderr) if expected.stderr != actual.stderr
+  nil
+end

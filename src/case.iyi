@@ -1,0 +1,87 @@
+# Test örneği: girdisi ve (kayıttan sonra) eski programın verdiği sonuç.
+module src/case
+
+import std/json::*
+
+pub struct Outcome
+  getter code : Int32
+  getter stdout : String
+  getter stderr : String
+
+  def initialize(@code : Int32, @stdout : String, @stderr : String)
+  end
+
+  def ==(other : Outcome) : Bool
+    code == other.code && stdout == other.stdout && stderr == other.stderr
+  end
+end
+
+pub struct Case
+  getter name : String
+  getter args : Array(String)
+  getter stdin : String
+  getter env : Hash(String, String)
+
+  def initialize(@name : String, @args : Array(String), @stdin : String, @env : Hash(String, String))
+  end
+end
+
+pub struct Recorded
+  getter input : Case
+  getter expected : Outcome
+  getter unstable : Bool
+
+  def initialize(@input : Case, @expected : Outcome, @unstable : Bool)
+  end
+end
+
+def text(value : Std::Json::Any, field : String) : String
+  s = value.as_s?
+  raise "'#{field}' metin olmalı" if s.nil?
+  s
+end
+
+# Yazım hatası sessizce yutulmasın diye tanınmayan alan hatadır.
+pub def parse_case(line : String, recorded : Bool) : Case
+  fields = JSON.parse(line).as_h?
+  raise "her satır bir JSON nesnesi olmalı" if fields.nil?
+  name = ""
+  args = [] of String
+  stdin = ""
+  env = {} of String => String
+  fields.each do |key, value|
+    if key == "name"
+      name = text(value, key)
+    elsif key == "args"
+      list = value.as_a?
+      raise "'args' liste olmalı" if list.nil?
+      list.each { |item| args << text(item, key) }
+    elsif key == "stdin"
+      stdin = text(value, key)
+    elsif key == "env"
+      pairs = value.as_h?
+      raise "'env' nesne olmalı" if pairs.nil?
+      pairs.each { |k, v| env[k] = text(v, key) }
+    elsif !(recorded && (key == "code" || key == "stdout" || key == "stderr" || key == "unstable"))
+      raise "bilinmeyen alan '#{key}'"
+    end
+  end
+  raise "'name' alanı zorunlu" if name.empty?
+  Case.new(name, args, stdin, env)
+end
+
+pub def parse_recorded(line : String) : Recorded
+  input = parse_case(line, true)
+  doc = JSON.parse(line)
+  outcome = Outcome.new(doc["code"].as_i, text(doc["stdout"], "stdout"), text(doc["stderr"], "stderr"))
+  Recorded.new(input, outcome, doc["unstable"].as_bool)
+end
+
+pub def recorded_line(item : Recorded) : String
+  c = item.input
+  o = item.expected
+  "{\"name\":" + JSON.to_json(c.name) + ",\"args\":" + JSON.to_json(c.args) +
+    ",\"stdin\":" + JSON.to_json(c.stdin) + ",\"env\":" + JSON.to_json(c.env) +
+    ",\"code\":#{o.code},\"stdout\":" + JSON.to_json(o.stdout) +
+    ",\"stderr\":" + JSON.to_json(o.stderr) + ",\"unstable\":#{item.unstable}}"
+end

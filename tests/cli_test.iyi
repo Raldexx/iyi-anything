@@ -1,0 +1,89 @@
+# Uçtan uca testler. Önce aracı derle: iyi build iyi-anything.iyi -o iyi-anything
+import std/process::{Process, ProcessResult}
+import std/dir::{Dir}
+import std/file_utils::{FileUtils}
+import std/env::{ENV}
+
+BIN  = Dir.current + "/iyi-anything"
+PY   = ENV.fetch("PYTHON", "python3")
+WORK = Dir.tempdir + "/iyi-anything-test"
+
+def tool(args : Array(String)) : ProcessResult
+  r = Process.run(BIN, args, chdir: WORK)
+  raise "araç çalıştırılamadı: #{BIN}" unless r.is_a?(ProcessResult)
+  r
+end
+
+def expect(code : Int32, needle : String, r : ProcessResult) : Nil
+  text = r.stdout + r.stderr
+  return if r.exit_code == code && !text.byte_index(needle).nil?
+  raise "beklenen çıkış #{code} ve '#{needle}', gelen #{r.exit_code}:\n#{text}"
+end
+
+def cases(lines : String) : Nil
+  FileUtils.rm_rf(WORK)
+  Dir.mkdir_p(WORK)
+  File.write(WORK + "/cases.jsonl", lines)
+end
+
+UPPER = "import sys; sys.stdout.reconfigure(encoding='utf-8'); print(*[a.upper() for a in sys.argv[1:]])"
+LOWER = "import sys; sys.stdout.reconfigure(encoding='utf-8'); print(*[a.lower() for a in sys.argv[1:]])"
+
+def record(code : String) : ProcessResult
+  tool(["record", "cases.jsonl", "--", PY, "-c", code])
+end
+
+def replay(code : String) : ProcessResult
+  tool(["replay", "--", PY, "-c", code])
+end
+
+test "ayni program gecer" do
+  cases(%({"name":"a","args":["ab","ığ"]}) + "\n")
+  expect(0, "1 örnek kaydedildi", record(UPPER))
+  expect(0, "1/1 geçti", replay(UPPER))
+end
+
+test "farkli cikti yeriyle bildirilir" do
+  cases(%({"name":"a","args":["Ab"]}) + "\n")
+  record(UPPER)
+  expect(1, "a: stdout satır 1, karakter 1", replay(LOWER))
+end
+
+test "cikis kodu, stderr, stdin ve ortam karsilastirilir" do
+  cases(%({"name":"a","stdin":"merhaba","env":{"X":"7"}}) + "\n")
+  same = "import sys,os; print(sys.stdin.read(), os.environ['X'])"
+  record(same)
+  expect(0, "1/1 geçti", replay(same))
+  expect(1, "a: çıkış kodu", replay(same + "; sys.exit(3)"))
+  expect(1, "a: stderr", replay(same + "; print('uyarı', file=sys.stderr)"))
+end
+
+test "karsilastirilamayan ornek gecti sayilmaz" do
+  cases(%({"name":"a"}) + "\n")
+  expect(0, "1 kararsız", record("import time; print(time.time_ns())"))
+  expect(1, "1 kararsız", replay("print(1)"))
+end
+
+test "takilan program zaman asimina ugrar" do
+  cases(%({"name":"a"}) + "\n")
+  record("print(1)")
+  expect(1, "a: zaman aşımı", tool(["replay", "--timeout", "1", "--", PY, "-c", "import time; time.sleep(30)"]))
+end
+
+test "hatali girdi arac hatasidir" do
+  cases(%({"name":"a","arg":["x"]}) + "\n")
+  expect(2, "bilinmeyen alan 'arg'", record(UPPER))
+  cases(%({"name":"a"}) + "\n" + %({"name":"a"}) + "\n")
+  expect(2, "iki kez", record(UPPER))
+  cases("")
+  expect(2, "örnek yok", record(UPPER))
+  expect(2, "kayıt yok", replay(UPPER))
+  expect(2, "çalıştırılamadı", tool(["record", "cases.jsonl", "--"]))
+end
+
+test "init ornek dosya yazar, var olanin ustune yazmaz" do
+  cases("x")
+  expect(2, "zaten var", tool(["init"]))
+  File.delete(WORK + "/cases.jsonl")
+  expect(0, "cases.jsonl", tool(["init"]))
+end

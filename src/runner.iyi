@@ -1,0 +1,63 @@
+# Bir programı boş, geçici bir klasörde ve zaman sınırıyla çalıştırır.
+module src/runner
+
+import std/process::{Process, ProcessResult, ProcessError}
+import std/dir::{Dir}
+import std/file_utils::{FileUtils}
+import src/case::{Case, Outcome}
+
+# Windows'ta metin çıktısı \r\n ile biter; fark sayılmasın diye yalnızca orada sadeleştirilir.
+def newlines(s : String) : String
+  {% if flag?(:win32) %}
+    String.build do |io|
+      s.each_char { |c| io << c unless c == '\r' }
+    end
+  {% else %}
+    s
+  {% end %}
+end
+
+def utf8(s : String) : String
+  copy = String.build do |io|
+    s.each_char { |c| io << c }
+  end
+  raise "çıktı UTF-8 değil; 0.1 ikili çıktıyı karşılaştıramaz" unless copy == s
+  s
+end
+
+def execute(command : Array(String), input : Case, dir : String, ms : Int32) : Outcome?
+  done = Channel(Outcome | String).new(1)
+  group do |g|
+    g.spawn do
+      stdin = input.stdin.empty? ? nil : input.stdin
+      args = command[1, command.size - 1] + input.args
+      r = Process.run(command[0], args, input: stdin, chdir: dir, env: input.env)
+      if r.is_a?(ProcessResult)
+        done.send(Outcome.new(r.exit_code, newlines(r.stdout), newlines(r.stderr)))
+      elsif r.is_a?(ProcessError)
+        done.send("çalıştırılamadı: #{command[0]} (hata #{r.code})")
+      end
+    end
+    select
+    when answer = done.receive
+      if answer.is_a?(Outcome)
+        utf8(answer.stdout)
+        utf8(answer.stderr)
+        return answer
+      end
+      raise answer.to_s
+    when timeout(ms)
+      # Bloktan erken çıkmak görevi iptal eder, takılan program öldürülür.
+      return nil
+    end
+  end
+  nil
+end
+
+# Zaman aşımında nil döner.
+pub def run_case(command : Array(String), input : Case, work : String, ms : Int32) : Outcome?
+  FileUtils.rm_rf(work)
+  Dir.mkdir_p(work)
+  defer FileUtils.rm_rf(work)
+  execute(command, input, work, ms)
+end

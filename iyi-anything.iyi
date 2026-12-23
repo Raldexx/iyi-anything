@@ -1,4 +1,4 @@
-# iyi-anything 0.1: komut satırı programlarını kaydet ve karşılaştır.
+# iyi-anything 0.1: record and compare command-line programs.
 module iyi_anything
 
 import std/dir::{Dir}
@@ -7,11 +7,11 @@ import src/case::{Case, Recorded, parse_case, parse_recorded, recorded_line}
 import src/runner::{run_case}
 import src/compare::{difference}
 
-USAGE = "kullanım:
+USAGE = "Usage:
   iyi-anything init
-  iyi-anything record <cases.jsonl> [--timeout SANİYE] -- <eski program>
-  iyi-anything replay [--timeout SANİYE] -- <yeni program>
-çıkış kodu: 0 geçti, 1 fark var, 2 araç hatası"
+  iyi-anything record <cases.jsonl> [--timeout SECONDS] -- <original program>
+  iyi-anything replay [--timeout SECONDS] -- <new program>
+exit codes: 0 passed, 1 differences found, 2 tool error"
 
 FOLDER = ".iyi-anything"
 RECORD = ".iyi-anything/recorded.jsonl"
@@ -23,11 +23,11 @@ def fail(message : String) : NoReturn
 end
 
 def lines_of(path : String) : Array(String)
-  fail("#{path} bulunamadı") unless File.exists?(path)
+  fail("#{path} not found") unless File.exists?(path)
   File.read(path).split('\n').select { |l| !l.strip.empty? }
 end
 
-# Program geçici klasörde çalışacağı için var olan dosya yolları tam yola çevrilir.
+# Because the program runs in a temporary directory, existing file paths are converted to absolute paths.
 def absolute(word : String) : String
   return word unless File.exists?(word)
   return word if word.starts_with?("/") || (word.bytesize > 1 && word[1] == ':')
@@ -39,9 +39,9 @@ def work_dir : String
 end
 
 def init : Int32
-  fail("cases.jsonl zaten var") if File.exists?("cases.jsonl")
+  fail("cases.jsonl already exists") if File.exists?("cases.jsonl")
   File.write("cases.jsonl", SAMPLE)
-  puts "cases.jsonl yazıldı"
+  puts "cases.jsonl created"
   0
 end
 
@@ -50,43 +50,43 @@ def record_cases(path : String, command : Array(String), ms : Int32) : Int32
   seen = {} of String => Bool
   lines_of(path).each do |line|
     c = parse_case(line, false)
-    fail("'#{c.name}' adı iki kez kullanılmış") if seen.has_key?(c.name)
+    fail("'#{c.name}' name is used more than once") if seen.has_key?(c.name)
     seen[c.name] = true
     inputs << c
   end
-  fail("#{path} içinde örnek yok") if inputs.empty?
+  fail("no cases found in #{path}") if inputs.empty?
   work = work_dir
   saved = [] of String
   unstable = 0
   succeeded = false
   first_error = ""
   inputs.each do |c|
-    # İki kez çalıştır: sonuç değişiyorsa o örnek güvenilmezdir.
+    # Run twice: if the result changes, the case is considered unstable.
     first = run_case(command, c, work, ms)
     second = run_case(command, c, work, ms)
-    fail("#{c.name}: eski program zaman aşımına uğradı") if first.nil? || second.nil?
+    fail("#{c.name}: original program timed out") if first.nil? || second.nil?
     changed = !(first == second)
     if first.code == 0
       succeeded = true
     elsif first_error.empty?
-      first_error = "#{c.name}: çıkış kodu #{first.code}\n#{first.stderr}"
+      first_error = "#{c.name}: exit code #{first.code}\n#{first.stderr}"
     end
     if changed
       unstable += 1
-      puts "kararsız: #{c.name} (iki çalıştırmada farklı sonuç)"
+      puts "unstable: #{c.name} (different results across two runs)"
     end
     saved << recorded_line(Recorded.new(c, first, changed))
   end
-  # Komut yanlışsa her örnek aynı hatayı verir ve yanlış cevap anahtarı oluşur.
-  fail("eski program hiçbir örnekte başarılı olmadı, kayıt yapılmadı\n#{first_error}") unless succeeded
+  # If the command is wrong, every case returns the same error and creates an invalid answer key.
+  fail("original program did not succeed on any case; nothing was recorded\n#{first_error}") unless succeeded
   Dir.mkdir_p(FOLDER)
   File.write(RECORD, saved.join("\n") + "\n")
-  puts "#{saved.size} örnek kaydedildi, #{unstable} kararsız"
+  puts "#{saved.size} cases recorded, #{unstable} unstable"
   0
 end
 
 def replay_cases(command : Array(String), ms : Int32) : Int32
-  fail("kayıt yok, önce 'record' çalıştır") unless File.exists?(RECORD)
+  fail("no recording found; run 'record' first") unless File.exists?(RECORD)
   work = work_dir
   passed = 0
   compared = 0
@@ -98,7 +98,7 @@ def replay_cases(command : Array(String), ms : Int32) : Int32
     else
       compared += 1
       actual = run_case(command, item.input, work, ms)
-      problem = actual.nil? ? "zaman aşımı" : difference(item.expected, actual)
+      problem = actual.nil? ? "timeout" : difference(item.expected, actual)
       if problem.nil?
         passed += 1
       else
@@ -106,31 +106,31 @@ def replay_cases(command : Array(String), ms : Int32) : Int32
       end
     end
   end
-  puts "#{passed}/#{compared} geçti, #{unstable} kararsız (karşılaştırılmadı)"
+  puts "#{passed}/#{compared} passed, #{unstable} unstable (not compared)"
   passed == compared && unstable == 0 && compared > 0 ? 0 : 1
 end
 
 def main(argv : Array(String)) : Int32
   return init if argv.size == 1 && argv[0] == "init"
   split = argv.index("--")
-  fail("komut çalıştırılamadı\n#{USAGE}") if split.nil? || split == argv.size - 1
+  fail("could not run command\n#{USAGE}") if split.nil? || split == argv.size - 1
   command = argv[split + 1, argv.size - split - 1].map { |w| absolute(w) }
   options = argv[0, split]
   ms = 30000
   at = options.index("--timeout")
   unless at.nil?
     seconds = at + 1 < options.size ? options[at + 1].to_i? : nil
-    fail("--timeout 1 veya daha büyük bir tam sayı ister") if seconds.nil? || seconds < 1
+    fail("--timeout requires an integer greater than or equal to 1") if seconds.nil? || seconds < 1
     ms = seconds * 1000
     options = options[0, at] + options[at + 2, options.size - at - 2]
   end
   return record_cases(options[1], command, ms) if options.size == 2 && options[0] == "record"
   return replay_cases(command, ms) if options.size == 1 && options[0] == "replay"
-  fail("komut anlaşılmadı\n#{USAGE}")
+  fail("unrecognized command\n#{USAGE}")
 end
 
-# iyi'de 'rescue' yok; beklenmeyen hata (panic) görev sınırında yakalanır.
-# Yakalanmazsa çıkış kodu 1 olur ve "fark var" sanılır.
+# There is no 'rescue' in iyi; an unexpected error (panic) is caught at the task boundary.
+# If it is not caught, the exit code becomes 1 and is mistaken for a difference.
 def guarded : Int32
   main(Program.args)
 end

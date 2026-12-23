@@ -1,4 +1,4 @@
-# Uçtan uca testler. Önce aracı derle: iyi build iyi-anything.iyi -o iyi-anything
+# End-to-end tests. Build the tool first: iyi build iyi-anything.iyi -o iyi-anything
 import std/process::{Process, ProcessResult}
 import std/dir::{Dir}
 import std/file_utils::{FileUtils}
@@ -10,14 +10,14 @@ WORK = Dir.tempdir + "/iyi-anything-test"
 
 def tool(args : Array(String)) : ProcessResult
   r = Process.run(BIN, args, chdir: WORK)
-  raise "araç çalıştırılamadı: #{BIN}" unless r.is_a?(ProcessResult)
+  raise "could not run tool: #{BIN}" unless r.is_a?(ProcessResult)
   r
 end
 
 def expect(code : Int32, needle : String, r : ProcessResult) : Nil
   text = r.stdout + r.stderr
   return if r.exit_code == code && !text.byte_index(needle).nil?
-  raise "beklenen çıkış #{code} ve '#{needle}', gelen #{r.exit_code}:\n#{text}"
+  raise "expected exit code #{code} and '#{needle}', gelen #{r.exit_code}:\n#{text}"
 end
 
 def cases(lines : String) : Nil
@@ -37,59 +37,59 @@ def replay(code : String) : ProcessResult
   tool(["replay", "--", PY, "-c", code])
 end
 
-test "ayni program gecer" do
+test "same_program_passes" do
   cases(%({"name":"a","args":["ab","ığ"]}) + "\n")
-  expect(0, "1 örnek kaydedildi", record(UPPER))
-  expect(0, "1/1 geçti", replay(UPPER))
+  expect(0, "1 case recorded", record(UPPER))
+  expect(0, "1/1 passed", replay(UPPER))
 end
 
-test "farkli cikti yeriyle bildirilir" do
+test "different_output_location_is_reported" do
   cases(%({"name":"a","args":["Ab"]}) + "\n")
   record(UPPER)
-  expect(1, "a: stdout satır 1, karakter 1", replay(LOWER))
+  expect(1, "a: stdout line 1, character 1", replay(LOWER))
 end
 
-test "cikis kodu, stderr, stdin ve ortam karsilastirilir" do
+test "exit_code_stderr_stdin_and_environment_are_compared" do
   cases(%({"name":"a","stdin":"merhaba","env":{"X":"7"}}) + "\n")
   same = "import sys,os; print(sys.stdin.read(), os.environ['X'])"
   record(same)
-  expect(0, "1/1 geçti", replay(same))
-  expect(1, "a: çıkış kodu", replay(same + "; sys.exit(3)"))
-  expect(1, "a: stderr", replay(same + "; print('uyarı', file=sys.stderr)"))
+  expect(0, "1/1 passed", replay(same))
+  expect(1, "a: exit code", replay(same + "; sys.exit(3)"))
+  expect(1, "a: stderr", replay(same + "; print('warning', file=sys.stderr)"))
 end
 
-test "karsilastirilamayan ornek gecti sayilmaz" do
+test "uncomparable_case_does_not_count_as_passed" do
   cases(%({"name":"a"}) + "\n")
-  expect(0, "1 kararsız", record("import time; print(time.time_ns())"))
-  expect(1, "1 kararsız", replay("print(1)"))
+  expect(0, "1 unstable", record("import time; print(time.time_ns())"))
+  expect(1, "1 unstable", replay("print(1)"))
 end
 
-test "takilan program zaman asimina ugrar" do
+test "stuck_program_times_out" do
   cases(%({"name":"a"}) + "\n")
   record("print(1)")
-  expect(1, "a: zaman aşımı", tool(["replay", "--timeout", "1", "--", PY, "-c", "import time; time.sleep(30)"]))
+  expect(1, "a: timeout", tool(["replay", "--timeout", "1", "--", PY, "-c", "import time; time.sleep(30)"]))
 end
 
-test "hatali girdi arac hatasidir" do
+test "invalid_input_is_a_tool_error" do
   cases(%({"name":"a","arg":["x"]}) + "\n")
   expect(2, "bilinmeyen alan 'arg'", record(UPPER))
   cases(%({"name":"a"}) + "\n" + %({"name":"a"}) + "\n")
-  expect(2, "iki kez", record(UPPER))
+  expect(2, "more than once", record(UPPER))
   cases("")
-  expect(2, "örnek yok", record(UPPER))
-  expect(2, "kayıt yok", replay(UPPER))
-  expect(2, "çalıştırılamadı", tool(["record", "cases.jsonl", "--"]))
+  expect(2, "no cases found", record(UPPER))
+  expect(2, "no recording found", replay(UPPER))
+  expect(2, "could not execute", tool(["record", "cases.jsonl", "--"]))
 end
 
-test "init ornek dosya yazar, var olanin ustune yazmaz" do
+test "init_creates_case_file_without_overwriting_existing_file" do
   cases("x")
-  expect(2, "zaten var", tool(["init"]))
+  expect(2, "already exists", tool(["init"]))
   File.delete(WORK + "/cases.jsonl")
   expect(0, "cases.jsonl", tool(["init"]))
 end
 
-test "eski program hic basarili olmuyorsa kayit reddedilir" do
+test "recording_is_rejected_if_original_program_never_succeeds" do
   cases(%({"name":"a"}) + "\n")
   expect(2, "bozuk-kurulum", record("import sys; sys.exit('bozuk-kurulum')"))
-  expect(2, "kayıt yok", replay(UPPER))
+  expect(2, "no recording found", replay(UPPER))
 end

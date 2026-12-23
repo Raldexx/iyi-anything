@@ -1,4 +1,4 @@
-# Beklenen ile geleni karşılaştırır, ilk farkın yerini söyler.
+# Compares expected and actual results and reports the location of the first difference.
 module src/compare
 
 import src/case::{Outcome}
@@ -19,12 +19,12 @@ def first_difference(stream : String, expected : String, actual : String) : Stri
     end
     index += 1
   end
-  "#{stream} satır #{line}, karakter #{column}\n    beklenen: #{expected.inspect}\n    gelen:    #{actual.inspect}"
+  "#{stream} line #{line}, character #{column}\n    expected: #{expected.inspect}\n    actual:   #{actual.inspect}"
 end
 
-# Aynıysa nil.
+# Returns nil when they are equal.
 pub def difference(expected : Outcome, actual : Outcome) : String?
-  return "çıkış kodu: beklenen #{expected.code}, gelen #{actual.code}\n    stderr: #{actual.stderr.inspect}" if expected.code != actual.code
+  return "exit code: expected #{expected.code}, got #{actual.code}\n    stderr: #{actual.stderr.inspect}" if expected.code != actual.code
   return first_difference("stdout", expected.stdout, actual.stdout) if expected.stdout != actual.stdout
   return first_difference("stderr", expected.stderr, actual.stderr) if expected.stderr != actual.stderr
   nil

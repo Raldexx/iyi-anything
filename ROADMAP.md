@@ -18,7 +18,7 @@ Varsayımlar:
 
 | Sürüm | Durum |
 |---|---|
-| 0.1 | Kod hazır, Linux'ta testler geçti. Windows denemesi bekliyor |
+| 0.1 | Testler Linux ve Windows'ta geçti. Örnek denemesi Windows'ta bekliyor |
 | 0.2 ve sonrası | Başlanmadı |
 
 ## Başlamadan önceki denemeler

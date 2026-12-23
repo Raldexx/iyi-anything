@@ -87,3 +87,9 @@ test "init ornek dosya yazar, var olanin ustune yazmaz" do
   File.delete(WORK + "/cases.jsonl")
   expect(0, "cases.jsonl", tool(["init"]))
 end
+
+test "eski program hic basarili olmuyorsa kayit reddedilir" do
+  cases(%({"name":"a"}) + "\n")
+  expect(2, "bozuk-kurulum", record("import sys; sys.exit('bozuk-kurulum')"))
+  expect(2, "kayıt yok", replay(UPPER))
+end

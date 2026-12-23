@@ -1,7 +1,7 @@
 # iyi-anything 0.1
 
 Komut satırı programını iyi'ye taşırken "eskisi gibi mi davranıyor?" sorusunu cevaplar.
-iyi 0.22.0 ile yazıldı. Planın tamamı: [ROADMAP.md](ROADMAP.md). Linux'ta test edildi, **Windows'ta henüz denenmedi**.
+iyi 0.22.0 ile yazıldı. Planın tamamı: [ROADMAP.md](ROADMAP.md). Testleri Linux ve Windows'ta geçti.
 
 ## İndir
 
@@ -13,7 +13,11 @@ iyi 0.22.0 ile yazıldı. Planın tamamı: [ROADMAP.md](ROADMAP.md). Linux'ta te
     iyi build iyi-anything.iyi -o iyi-anything
     iyi test
 
-Testler `python3` ister. Başka adla kuruluysa `PYTHON=python iyi test`.
+Testler `python3` ister. Windows'ta genellikle adı `python`'dır:
+
+    set PYTHON=python          (CMD)
+    $env:PYTHON="python"       (PowerShell)
+    iyi test
 
 ## Dene (examples klasöründe)
 
@@ -42,4 +46,5 @@ ortam değişkenleri ve çıktılar açık metindir, gizli bilgi koyma.
 - Her örnek boş bir klasörde çalışır. Komutta adı geçen dosyalar tam yola çevrilir.
 - Çıktı UTF-8 olmalı.
 - Windows'ta `\r\n` ile `\n` aynı sayılır.
+- `record`, hiçbir örnek 0 çıkış koduyla bitmiyorsa durur; en az bir başarılı örnek ekle.
 - Sandbox yok: eski program gerçekten çalışır.

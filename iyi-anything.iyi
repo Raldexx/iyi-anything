@@ -58,18 +58,27 @@ def record_cases(path : String, command : Array(String), ms : Int32) : Int32
   work = work_dir
   saved = [] of String
   unstable = 0
+  succeeded = false
+  first_error = ""
   inputs.each do |c|
     # İki kez çalıştır: sonuç değişiyorsa o örnek güvenilmezdir.
     first = run_case(command, c, work, ms)
     second = run_case(command, c, work, ms)
     fail("#{c.name}: eski program zaman aşımına uğradı") if first.nil? || second.nil?
     changed = !(first == second)
+    if first.code == 0
+      succeeded = true
+    elsif first_error.empty?
+      first_error = "#{c.name}: çıkış kodu #{first.code}\n#{first.stderr}"
+    end
     if changed
       unstable += 1
       puts "kararsız: #{c.name} (iki çalıştırmada farklı sonuç)"
     end
     saved << recorded_line(Recorded.new(c, first, changed))
   end
+  # Komut yanlışsa her örnek aynı hatayı verir ve yanlış cevap anahtarı oluşur.
+  fail("eski program hiçbir örnekte başarılı olmadı, kayıt yapılmadı\n#{first_error}") unless succeeded
   Dir.mkdir_p(FOLDER)
   File.write(RECORD, saved.join("\n") + "\n")
   puts "#{saved.size} örnek kaydedildi, #{unstable} kararsız"

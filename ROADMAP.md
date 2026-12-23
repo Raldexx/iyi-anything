@@ -1,4 +1,4 @@
-````markdown
+
 # iyi-anything: 1.0 Roadmap
 
 ## Purpose and Definition of 1.0
@@ -51,7 +51,7 @@ Experiments run on Linux:
 analyze → record → (agent writes iyi) → build → replay → gate → enable
    what       old                         compile   compare   approve  activate
    to migrate behavior
-````
+
 
 ### **Modules**
 

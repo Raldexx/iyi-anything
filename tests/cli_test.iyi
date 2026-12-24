@@ -39,7 +39,7 @@ end
 
 test "same_program_passes" do
   cases(%({"name":"a","args":["ab","ığ"]}) + "\n")
-  expect(0, "1 case recorded", record(UPPER))
+  expect(0, "1 cases recorded", record(UPPER))
   expect(0, "1/1 passed", replay(UPPER))
 end
 

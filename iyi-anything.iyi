@@ -18,7 +18,7 @@ RECORD = ".iyi-anything/recorded.jsonl"
 SAMPLE = "{\"name\":\"ornek\",\"args\":[\"merhaba\"],\"stdin\":\"\",\"env\":{}}\n"
 
 def fail(message : String) : NoReturn
-  STDERR.puts "hata: #{message}"
+  STDERR.puts "error: #{message}"
   exit 2
 end
 
@@ -113,7 +113,7 @@ end
 def main(argv : Array(String)) : Int32
   return init if argv.size == 1 && argv[0] == "init"
   split = argv.index("--")
-  fail("could not run command\n#{USAGE}") if split.nil? || split == argv.size - 1
+  fail("could not execute command\n#{USAGE}") if split.nil? || split == argv.size - 1
   command = argv[split + 1, argv.size - split - 1].map { |w| absolute(w) }
   options = argv[0, split]
   ms = 30000

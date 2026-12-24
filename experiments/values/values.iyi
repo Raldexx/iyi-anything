@@ -1,0 +1,37 @@
+# Probe: do hard values and Turkish file paths survive a round trip in iyi?
+module values
+
+import std/json::{JSON, Any}
+import std/dir::{Dir}
+import std/file_utils::{FileUtils}
+
+def check(label : String, input : String) : Nil
+  value = JSON.parse?(input)
+  if value.nil?
+    puts "REJECTED #{label}: #{input}"
+  else
+    output = value.to_json
+    puts "#{output == input ? "same    " : "CHANGED "} #{label}: #{input} -> #{output}"
+  end
+end
+
+check("integer", "1")
+check("float", "1.0")
+check("negative zero", "-0.0")
+check("null", "null")
+check("missing vs null", %({"a":null}))
+check("max int64", "9223372036854775807")
+check("bigger than int64", "123456789012345678901234567890")
+check("precise float", "0.1234567890123456789")
+check("huge float", "1e400")
+check("NaN", "NaN")
+check("Turkish and emoji", %("ığİşçö 🙂"))
+check("zero byte", %("a\\u0000b"))
+
+folder = Dir.tempdir + "/iyi deneme ığİşçö"
+FileUtils.rm_rf(folder)
+Dir.mkdir_p(folder)
+path = folder + "/çıktı 🙂.txt"
+File.write(path, "ığİ")
+puts "#{File.exists?(path) && File.read(path) == "ığİ" ? "same    " : "CHANGED "} Turkish file path"
+FileUtils.rm_rf(folder)

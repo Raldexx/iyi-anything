@@ -27,7 +27,8 @@ The following are deliberately **out of scope for 1.0**:
 | Version | Status |
 |---|---|
 | 0.1 | Tests passed on Linux and Windows. The example run is still pending on Windows. |
-| 0.2 and later | Not started. |
+| 0.2 | Complete. Worker, hard-value, and Windows experiments have written results and decisions. |
+| 0.3 and later | Not started. |
 
 ## Experiments Before Starting
 

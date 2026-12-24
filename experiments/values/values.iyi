@@ -27,6 +27,11 @@ check("huge float", "1e400")
 check("NaN", "NaN")
 check("Turkish and emoji", %("ığİşçö 🙂"))
 check("zero byte", %("a\\u0000b"))
+check("tagged big integer", %({"$int":"123456789012345678901234567890"}))
+check("tagged NaN", %({"$float":"NaN"}))
+check("tagged positive infinity", %({"$float":"Infinity"}))
+check("tagged negative infinity", %({"$float":"-Infinity"}))
+check("tagged raw bytes", %({"$bytes":"AP9h"}))
 
 folder = Dir.tempdir + "/iyi deneme ığİşçö"
 FileUtils.rm_rf(folder)

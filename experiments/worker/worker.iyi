@@ -1,0 +1,41 @@
+# Worker prototype: one JSON request per input line, one JSON answer per output line.
+module worker
+
+import std/json::{JSON, Any}
+
+def call(name : String, value : String) : String
+  case name
+  when "upper" then value.upcase
+  when "panic" then raise "boom"
+  when "exit"  then exit 3
+  when "hang"  then sleep(3_600_000)
+  end
+  value
+end
+
+def text(fields : Hash(String, Any), key : String) : String?
+  value = fields[key]?
+  value.nil? ? nil : value.as_s?
+end
+
+def answer(line : String) : String
+  request = JSON.parse?(line)
+  fields = request.nil? ? nil : request.as_h?
+  return %({"error":"invalid request"}) if fields.nil?
+  name = text(fields, "fn")
+  value = text(fields, "arg")
+  return %({"error":"fn and arg must be strings"}) if name.nil? || value.nil?
+  # A task boundary turns a panic into a value, so the worker survives it.
+  group do |g|
+    result = g.spawn { call(name, value) }.value
+    case result
+    in String   then Any.new({"ok" => Any.new(result)}).to_json
+    in Panicked then Any.new({"error" => Any.new(result.text)}).to_json
+    end
+  end
+end
+
+while line = STDIN.read_line
+  STDOUT.puts answer(line)
+  STDOUT.flush
+end

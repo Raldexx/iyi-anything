@@ -12,6 +12,7 @@ import src/compare::{difference}
 USAGE = "Usage:
   iyi-anything init
   iyi-anything analyze <python-file>
+  iyi-anything record <function> --module <python-file> --inputs <json>
   iyi-anything record <cases.jsonl> [--timeout SECONDS] -- <original program>
   iyi-anything replay [--timeout SECONDS] -- <new program>
 exit codes: 0 passed, 1 differences found, 2 tool error"
@@ -61,6 +62,24 @@ def analyze(path : String) : Int32
     fail("could not run Python analyzer '#{py}' (error #{result.code}); set PYTHON if needed")
   end
   fail("could not run Python analyzer")
+end
+
+def record_function(name : String, module_path : String, inputs : String) : Int32
+  fail("#{module_path} not found") unless File.exists?(module_path)
+  py = ENV.fetch("PYTHON", "python3")
+  result = Process.run(py, ["src/adapter/python/record.py", module_path, name, inputs])
+  if result.is_a?(ProcessResult)
+    STDERR.print result.stderr
+    fail("Python function recording failed") unless result.exit_code == 0
+    Dir.mkdir_p(".iyi-anything/units/#{name}")
+    File.write(".iyi-anything/units/#{name}/cases.jsonl", result.stdout)
+    puts "#{result.stdout.lines.size} cases recorded for #{name}"
+    return 0
+  end
+  if result.is_a?(ProcessError)
+    fail("could not run Python recorder '#{py}' (error #{result.code}); set PYTHON if needed")
+  end
+  fail("could not run Python recorder")
 end
 
 def record_cases(path : String, command : Array(String), ms : Int32) : Int32
@@ -131,6 +150,9 @@ end
 def main(argv : Array(String)) : Int32
   return init if argv.size == 1 && argv[0] == "init"
   return analyze(argv[1]) if argv.size == 2 && argv[0] == "analyze"
+  if argv.size == 6 && argv[0] == "record" && argv[2] == "--module" && argv[4] == "--inputs"
+    return record_function(argv[1], argv[3], argv[5])
+  end
   split = argv.index("--")
   fail("could not execute command\n#{USAGE}") if split.nil? || split == argv.size - 1
   command = argv[split + 1, argv.size - split - 1].map { |w| absolute(w) }

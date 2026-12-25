@@ -3,12 +3,15 @@ module iyi_anything
 
 import std/dir::{Dir}
 import std/random::{Random}
+import std/env::{ENV}
+import std/process::{Process, ProcessResult, ProcessError}
 import src/case::{Case, Recorded, parse_case, parse_recorded, recorded_line}
 import src/runner::{run_case}
 import src/compare::{difference}
 
 USAGE = "Usage:
   iyi-anything init
+  iyi-anything analyze <python-file>
   iyi-anything record <cases.jsonl> [--timeout SECONDS] -- <original program>
   iyi-anything replay [--timeout SECONDS] -- <new program>
 exit codes: 0 passed, 1 differences found, 2 tool error"
@@ -43,6 +46,21 @@ def init : Int32
   File.write("cases.jsonl", SAMPLE)
   puts "cases.jsonl created"
   0
+end
+
+def analyze(path : String) : Int32
+  fail("#{path} not found") unless File.exists?(path)
+  py = ENV.fetch("PYTHON", "python3")
+  result = Process.run(py, ["src/adapter/python/analyze.py", path])
+  if result.is_a?(ProcessResult)
+    print result.stdout
+    STDERR.print result.stderr
+    return result.exit_code
+  end
+  if result.is_a?(ProcessError)
+    fail("could not run Python analyzer '#{py}' (error #{result.code}); set PYTHON if needed")
+  end
+  fail("could not run Python analyzer")
 end
 
 def record_cases(path : String, command : Array(String), ms : Int32) : Int32
@@ -112,6 +130,7 @@ end
 
 def main(argv : Array(String)) : Int32
   return init if argv.size == 1 && argv[0] == "init"
+  return analyze(argv[1]) if argv.size == 2 && argv[0] == "analyze"
   split = argv.index("--")
   fail("could not execute command\n#{USAGE}") if split.nil? || split == argv.size - 1
   command = argv[split + 1, argv.size - split - 1].map { |w| absolute(w) }

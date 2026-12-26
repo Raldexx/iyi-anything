@@ -16,7 +16,7 @@ def dotted(node):
 
 def analyze(path):
     tree = ast.parse(Path(path).read_text(encoding="utf-8"), filename=path)
-    module_names, aliases = set(), {}
+    module_names, aliases, state_bindings = set(), {}, set()
     for node in tree.body:
         if isinstance(node, (ast.Assign, ast.AnnAssign)):
             targets = node.targets if isinstance(node, ast.Assign) else [node.target]
@@ -26,7 +26,11 @@ def analyze(path):
                 aliases[item.asname or item.name.split(".")[0]] = item.name
         elif isinstance(node, ast.ImportFrom):
             for item in node.names:
-                aliases[item.asname or item.name] = f"{node.module or ''}.{item.name}".lstrip(".")
+                binding = item.asname or item.name
+                imported = f"{node.module or ''}.{item.name}".lstrip(".")
+                aliases[binding] = imported
+                if (node.module or "").endswith(".globals") or item.name in {"current_app", "request", "session", "g"}:
+                    state_bindings.add(binding)
     functions = []
 
     def collect(body, prefix=""):
@@ -52,6 +56,8 @@ def analyze(path):
                 local_names.update(n.id for target in targets for n in ast.walk(target) if isinstance(n, ast.Name))
             elif isinstance(node, ast.Global):
                 reasons.add("global state")
+            elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in state_bindings:
+                reasons.add("global state")
             elif isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in module_names and node.id not in local_names:
                 reasons.add("global state")
             elif isinstance(node, ast.Call):
@@ -59,7 +65,7 @@ def analyze(path):
                 root = name.split(".")[0]
                 resolved = aliases.get(root, root) + name[len(root):]
                 file_methods = (".open", ".read_text", ".write_text", ".read_bytes", ".write_bytes", ".iterdir", ".mkdir", ".unlink", ".exists")
-                if name == "open" or resolved.startswith(("os.", "pathlib.", "shutil.")) or resolved.endswith(file_methods):
+                if name == "open" or resolved.startswith(("os.", "pathlib.", "shutil.")) or resolved.endswith(file_methods) or resolved.rsplit(".", 1)[-1] in {"send_file", "send_from_directory"}:
                     reasons.add("file I/O")
                 if resolved.startswith(("socket.", "requests.", "urllib.", "httpx.", "http.client.")):
                     reasons.add("network")

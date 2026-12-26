@@ -54,6 +54,35 @@ The example involving Turkish characters remains failing because `upcase` in iyi
 
 Only `name` is required.
 
+## Function recording (Python, experimental)
+
+List functions in a Python module:
+
+```bash
+iyi-anything analyze src/example.py
+```
+
+Record calls from a JSON file. Each item has `args` and optional `kwargs`:
+
+```bash
+iyi-anything record normalize --module src/example.py --inputs inputs.json
+```
+
+Generate inputs for annotated parameters with `--edge-cases`:
+
+```bash
+iyi-anything record normalize --module src/example.py --edge-cases
+```
+
+The module is loaded directly. The function runs twice per input; differing results are marked
+unstable. Return values, exceptions, stdout, and changed arguments are saved under
+`.iyi-anything/units/<function>/cases.jsonl`. Large integers, non-finite floats, and bytes use
+tagged JSON objects. `pytest` is required for `--from-tests`:
+
+```bash
+iyi-anything record normalize --module src/example.py --from-tests -- pytest tests/test_example.py
+```
+
 Records are saved to `.iyi-anything/recorded.jsonl`. Environment variables and outputs are stored in plain text, so do not include sensitive information.
 
 ## Exit Codes

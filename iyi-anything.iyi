@@ -13,12 +13,15 @@ USAGE = "Usage:
   iyi-anything init
   iyi-anything analyze <python-file>
   iyi-anything record <function> --module <python-file> --inputs <json>
+  iyi-anything record <function> --module <python-file> --edge-cases
+  iyi-anything record <function> --module <python-file> --from-tests -- pytest [pytest arguments]
   iyi-anything record <cases.jsonl> [--timeout SECONDS] -- <original program>
   iyi-anything replay [--timeout SECONDS] -- <new program>
 exit codes: 0 passed, 1 differences found, 2 tool error"
 
 FOLDER = ".iyi-anything"
 RECORD = ".iyi-anything/recorded.jsonl"
+ROOT = __DIR__
 SAMPLE = "{\"name\":\"ornek\",\"args\":[\"merhaba\"],\"stdin\":\"\",\"env\":{}}\n"
 
 def fail(message : String) : NoReturn
@@ -52,7 +55,7 @@ end
 def analyze(path : String) : Int32
   fail("#{path} not found") unless File.exists?(path)
   py = ENV.fetch("PYTHON", "python3")
-  result = Process.run(py, ["src/adapter/python/analyze.py", path])
+  result = Process.run(py, [ROOT + "/src/adapter/python/analyze.py", path])
   if result.is_a?(ProcessResult)
     print result.stdout
     STDERR.print result.stderr
@@ -64,10 +67,13 @@ def analyze(path : String) : Int32
   fail("could not run Python analyzer")
 end
 
-def record_function(name : String, module_path : String, inputs : String) : Int32
+def record_function(name : String, module_path : String, inputs : String, from_tests : Bool = false, pytest_args : Array(String) = [] of String, edge_cases : Bool = false) : Int32
   fail("#{module_path} not found") unless File.exists?(module_path)
   py = ENV.fetch("PYTHON", "python3")
-  result = Process.run(py, ["src/adapter/python/record.py", module_path, name, inputs])
+  mode = from_tests ? "--from-tests" : (edge_cases ? "--edge-cases" : inputs)
+  args = [ROOT + "/src/adapter/python/record.py", module_path, name, mode]
+  args += pytest_args if from_tests
+  result = Process.run(py, args)
   if result.is_a?(ProcessResult)
     STDERR.print result.stderr
     fail("Python function recording failed") unless result.exit_code == 0
@@ -152,6 +158,12 @@ def main(argv : Array(String)) : Int32
   return analyze(argv[1]) if argv.size == 2 && argv[0] == "analyze"
   if argv.size == 6 && argv[0] == "record" && argv[2] == "--module" && argv[4] == "--inputs"
     return record_function(argv[1], argv[3], argv[5])
+  end
+  if argv.size == 5 && argv[0] == "record" && argv[2] == "--module" && argv[4] == "--edge-cases"
+    return record_function(argv[1], argv[3], "", false, [] of String, true)
+  end
+  if argv.size >= 6 && argv[0] == "record" && argv[2] == "--module" && argv[4] == "--from-tests" && argv[5] == "--"
+    return record_function(argv[1], argv[3], "", true, argv[6, argv.size - 6])
   end
   split = argv.index("--")
   fail("could not execute command\n#{USAGE}") if split.nil? || split == argv.size - 1

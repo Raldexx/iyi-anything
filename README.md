@@ -83,6 +83,28 @@ tagged JSON objects. `pytest` is required for `--from-tests`:
 iyi-anything record normalize --module src/example.py --from-tests -- pytest tests/test_example.py
 ```
 
+Generate the first iyi worker skeleton and a Python wrapper:
+
+```bash
+iyi-anything bridge normalize --module src/example.py
+iyi-anything build normalize
+```
+
+The generated iyi function is a TODO stub. Implement it before using the wrapper in an application.
+After building the worker, replay the saved function cases against it:
+
+```bash
+iyi-anything replay normalize --worker iyi/normalize/normalize
+```
+
+Rerun one recorded case by its generated name, such as `normalize-2`:
+
+```bash
+iyi-anything replay normalize --worker iyi/normalize/normalize --case normalize-2
+```
+
+Replay groups cases with the same mismatch so repeated differences show one report.
+
 Records are saved to `.iyi-anything/recorded.jsonl`. Environment variables and outputs are stored in plain text, so do not include sensitive information.
 
 ## Exit Codes

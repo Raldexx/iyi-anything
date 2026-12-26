@@ -15,6 +15,10 @@ USAGE = "Usage:
   iyi-anything record <function> --module <python-file> --inputs <json>
   iyi-anything record <function> --module <python-file> --edge-cases
   iyi-anything record <function> --module <python-file> --from-tests -- pytest [pytest arguments]
+  iyi-anything bridge <function> --module <python-file>
+  iyi-anything build <function>
+  iyi-anything replay <function> --worker <iyi-worker>
+  iyi-anything replay <function> --worker <iyi-worker> --case <case-name>
   iyi-anything record <cases.jsonl> [--timeout SECONDS] -- <original program>
   iyi-anything replay [--timeout SECONDS] -- <new program>
 exit codes: 0 passed, 1 differences found, 2 tool error"
@@ -86,6 +90,69 @@ def record_function(name : String, module_path : String, inputs : String, from_t
     fail("could not run Python recorder '#{py}' (error #{result.code}); set PYTHON if needed")
   end
   fail("could not run Python recorder")
+end
+
+def bridge_function(name : String, module_path : String) : Int32
+  fail("#{module_path} not found") unless File.exists?(module_path)
+  fail("invalid function name") if name.empty? || name.includes?("/") || name.includes?("\\") || name == "." || name == ".."
+  py = ENV.fetch("PYTHON", "python3")
+  output = "iyi/#{name}"
+  result = Process.run(py, [ROOT + "/src/adapter/python/bridge.py", module_path, name, output])
+  if result.is_a?(ProcessResult)
+    print result.stdout
+    STDERR.print result.stderr
+    return result.exit_code
+  end
+  if result.is_a?(ProcessError)
+    fail("could not run Python bridge generator '#{py}' (error #{result.code}); set PYTHON if needed")
+  end
+  fail("could not run Python bridge generator")
+end
+
+def replay_function(name : String, worker : String, case_name : String? = nil) : Int32
+  fail("#{worker} not found") unless File.exists?(worker)
+  cases = ".iyi-anything/units/#{name}/cases.jsonl"
+  fail("no function recording found; run 'record #{name}' first") unless File.exists?(cases)
+  py = ENV.fetch("PYTHON", "python3")
+  args = [ROOT + "/src/adapter/python/replay.py", absolute(worker), cases]
+  args += ["--case", case_name] if !case_name.nil?
+  result = Process.run(py, args)
+  if result.is_a?(ProcessResult)
+    print result.stdout
+    STDERR.print result.stderr
+    return result.exit_code
+  end
+  if result.is_a?(ProcessError)
+    fail("could not run Python replay adapter '#{py}' (error #{result.code}); set PYTHON if needed")
+  end
+  fail("could not run Python replay adapter")
+end
+
+def build_function(name : String) : Int32
+  source = "iyi/#{name}/#{name}.iyi"
+  output = "iyi/#{name}/#{name}"
+  fail("#{source} not found; run 'bridge #{name}' first") unless File.exists?(source)
+  compiler = ENV.fetch("IYI", "iyi")
+  checked = Process.run(compiler, ["check", "-f", "json", source])
+  if checked.is_a?(ProcessResult)
+    print checked.stdout
+    STDERR.print checked.stderr
+    return 1 unless checked.exit_code == 0
+  elsif checked.is_a?(ProcessError)
+    fail("could not run iyi checker '#{compiler}' (error #{checked.code}); set IYI if needed")
+  else
+    fail("could not run iyi checker")
+  end
+  built = Process.run(compiler, ["build", source, "-o", output])
+  if built.is_a?(ProcessResult)
+    print built.stdout
+    STDERR.print built.stderr
+    return built.exit_code
+  end
+  if built.is_a?(ProcessError)
+    fail("could not run iyi builder '#{compiler}' (error #{built.code}); set IYI if needed")
+  end
+  fail("could not run iyi builder")
 end
 
 def record_cases(path : String, command : Array(String), ms : Int32) : Int32
@@ -165,6 +232,10 @@ def main(argv : Array(String)) : Int32
   if argv.size >= 6 && argv[0] == "record" && argv[2] == "--module" && argv[4] == "--from-tests" && argv[5] == "--"
     return record_function(argv[1], argv[3], "", true, argv[6, argv.size - 6])
   end
+  return bridge_function(argv[1], argv[3]) if argv.size == 4 && argv[0] == "bridge" && argv[2] == "--module"
+  return build_function(argv[1]) if argv.size == 2 && argv[0] == "build"
+  return replay_function(argv[1], argv[3]) if argv.size == 4 && argv[0] == "replay" && argv[2] == "--worker"
+  return replay_function(argv[1], argv[3], argv[5]) if argv.size == 6 && argv[0] == "replay" && argv[2] == "--worker" && argv[4] == "--case"
   split = argv.index("--")
   fail("could not execute command\n#{USAGE}") if split.nil? || split == argv.size - 1
   command = argv[split + 1, argv.size - split - 1].map { |w| absolute(w) }

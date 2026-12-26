@@ -1,0 +1,65 @@
+"""Replay recorded Python function inputs against an iyi JSON-lines worker."""
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+
+FIELDS = ("return", "error", "stdout", "modified_args", "modified_kwargs")
+
+
+def main():
+    if len(sys.argv) not in (3, 5) or (len(sys.argv) == 5 and sys.argv[3] != "--case"):
+        print("usage: replay.py <worker> <cases.jsonl> [--case name]", file=sys.stderr)
+        return 2
+    worker, cases_path = sys.argv[1:3]
+    selected = sys.argv[4] if len(sys.argv) == 5 else None
+    path = Path(cases_path)
+    if not path.is_file():
+        print(f"replay: recording not found: {cases_path}", file=sys.stderr)
+        return 2
+    passed = compared = unstable = 0
+    differences = {}
+    for line in path.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        try:
+            case = json.loads(line)
+            if selected is not None and case.get("name") != selected:
+                continue
+            if case.get("unstable"):
+                unstable += 1
+                print(f"{case.get('name', '?')}: unstable (not compared)")
+                continue
+            request = json.dumps(case["input"], ensure_ascii=True) + "\n"
+            result = subprocess.run([worker], input=request, capture_output=True, text=True,
+                                    encoding="utf-8", errors="replace", check=False)
+            if result.returncode:
+                key = ("worker exit", str(result.returncode), result.stderr.strip())
+                differences.setdefault(key, []).append(case.get("name", "?"))
+                compared += 1
+                continue
+            actual = json.loads(result.stdout)
+            expected = case["expected"]
+            problem = next((field for field in FIELDS if expected.get(field) != actual.get(field)), None)
+            compared += 1
+            if problem is None:
+                passed += 1
+            else:
+                key = (problem, repr(expected.get(problem)), repr(actual.get(problem)))
+                differences.setdefault(key, []).append(case.get("name", "?"))
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            print(f"replay: invalid case or worker response: {error}", file=sys.stderr)
+            return 2
+    if selected is not None and compared + unstable == 0:
+        print(f"replay: case not found: {selected}", file=sys.stderr)
+        return 2
+    for (field, expected_value, actual_value), names in differences.items():
+        cases = ", ".join(names)
+        print(f"{field} differs in {len(names)} case(s) [{cases}]; expected {expected_value}, got {actual_value}")
+    print(f"{passed}/{compared} passed, {unstable} unstable (not compared)")
+    return 0 if compared > 0 and passed == compared and unstable == 0 else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -112,9 +112,9 @@ Run the current completion checks for a migrated function:
 iyi-anything gate normalize
 ```
 
-The gate checks the Iyi source, runs `iyi vet`, `iyi fmt --check`, and the project Iyi tests,
-then builds the worker and replays the recorded cases. Hidden inputs and tamper detection
-are not implemented yet.
+The gate verifies that the original Python source and recorded cases have not changed, checks
+the Iyi source, runs `iyi vet`, `iyi fmt --check`, and the project Iyi tests, then builds the
+worker and replays the recorded cases. Hidden input generation is not implemented yet.
 
 Replay groups cases with the same mismatch so repeated differences show one report.
 

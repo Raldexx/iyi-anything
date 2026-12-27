@@ -128,3 +128,36 @@ def test_replay_uses_marked_protocol_and_reports_timeout(tmp_path, monkeypatch, 
         assert "worker timeout" in capsys.readouterr().out
     finally:
         sys.argv = old_argv
+
+
+def test_recording_fingerprint_detects_source_and_case_changes(tmp_path, monkeypatch, capsys):
+    fingerprint = load_module("fingerprint_adapter", ROOT / "src/adapter/python/fingerprint.py")
+    source = tmp_path / "fixture.py"
+    source.write_text("def double(value):\n    return value * 2\n", encoding="utf-8")
+    cases = tmp_path / "cases.jsonl"
+    cases.write_text('{"name":"one"}\n', encoding="utf-8")
+    metadata = tmp_path / "recorded-from.json"
+    unit = tmp_path / "unit.json"
+    unit.write_text(json.dumps({"module": str(source)}), encoding="utf-8")
+    old_argv = sys.argv
+    try:
+        sys.argv = ["fingerprint.py", "write", str(source), str(cases), str(metadata)]
+        assert fingerprint.main() == 0
+        capsys.readouterr()
+        sys.argv = ["fingerprint.py", "verify-unit", str(unit), str(cases), str(metadata)]
+        assert fingerprint.main() == 0
+        capsys.readouterr()
+
+        source.write_text(source.read_text(encoding="utf-8") + "# changed\n", encoding="utf-8")
+        assert fingerprint.main() == 1
+        assert "source changed" in capsys.readouterr().err
+
+        sys.argv = ["fingerprint.py", "write", str(source), str(cases), str(metadata)]
+        assert fingerprint.main() == 0
+        capsys.readouterr()
+        cases.write_text(cases.read_text(encoding="utf-8") + "{}\n", encoding="utf-8")
+        sys.argv = ["fingerprint.py", "verify-unit", str(unit), str(cases), str(metadata)]
+        assert fingerprint.main() == 1
+        assert "case file changed" in capsys.readouterr().err
+    finally:
+        sys.argv = old_argv

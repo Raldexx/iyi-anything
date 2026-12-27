@@ -83,7 +83,19 @@ def record_function(name : String, module_path : String, inputs : String, from_t
     STDERR.print result.stderr
     fail("Python function recording failed") unless result.exit_code == 0
     Dir.mkdir_p(".iyi-anything/units/#{name}")
-    File.write(".iyi-anything/units/#{name}/cases.jsonl", result.stdout)
+    cases_path = ".iyi-anything/units/#{name}/cases.jsonl"
+    metadata_path = ".iyi-anything/units/#{name}/recorded-from.json"
+    File.write(cases_path, result.stdout)
+    metadata = Process.run(py, [ROOT + "/src/adapter/python/fingerprint.py", "write", module_path, cases_path, metadata_path])
+    if metadata.is_a?(ProcessResult)
+      print metadata.stdout
+      STDERR.print metadata.stderr
+      fail("could not save recording fingerprints") unless metadata.exit_code == 0
+    elsif metadata.is_a?(ProcessError)
+      fail("could not save recording fingerprints with '#{py}' (error #{metadata.code})")
+    else
+      fail("could not save recording fingerprints")
+    end
     puts "#{result.stdout.lines.size} cases recorded for #{name}"
     return 0
   end
@@ -177,6 +189,20 @@ def gate_function(name : String) : Int32
   cases = ".iyi-anything/units/#{name}/cases.jsonl"
   fail("#{source} not found; run 'bridge #{name}' first") unless File.exists?(source)
   fail("no function recording found; run 'record #{name}' first") unless File.exists?(cases)
+  py = ENV.fetch("PYTHON", "python3")
+  verified = Process.run(py, [ROOT + "/src/adapter/python/fingerprint.py", "verify-unit", "iyi/#{name}/unit.json", cases, ".iyi-anything/units/#{name}/recorded-from.json"])
+  if verified.is_a?(ProcessResult)
+    print verified.stdout
+    STDERR.print verified.stderr
+    if verified.exit_code != 0
+      puts "gate failed: recording integrity"
+      return 1
+    end
+  elsif verified.is_a?(ProcessError)
+    fail("could not verify recording integrity with '#{py}' (error #{verified.code})")
+  else
+    fail("could not verify recording integrity")
+  end
   if File.read(source).includes?("TODO: migrate #{name}")
     puts "gate failed: unfinished migration skeleton"
     return 1

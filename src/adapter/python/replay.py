@@ -6,6 +6,8 @@ from pathlib import Path
 
 
 FIELDS = ("return", "error", "stdout", "modified_args", "modified_kwargs")
+PROTOCOL_PREFIX = "IYI_JSON:"
+WORKER_TIMEOUT = 10
 
 
 def main():
@@ -32,14 +34,26 @@ def main():
                 print(f"{case.get('name', '?')}: unstable (not compared)")
                 continue
             request = json.dumps(case["input"], ensure_ascii=True) + "\n"
-            result = subprocess.run([worker], input=request, capture_output=True, text=True,
-                                    encoding="utf-8", errors="replace", check=False)
+            try:
+                result = subprocess.run([worker], input=request, capture_output=True, text=True,
+                                        encoding="utf-8", errors="replace", check=False,
+                                        timeout=WORKER_TIMEOUT)
+            except subprocess.TimeoutExpired:
+                key = ("worker timeout", f"under {WORKER_TIMEOUT} seconds", "timed out")
+                differences.setdefault(key, []).append(case.get("name", "?"))
+                compared += 1
+                continue
             if result.returncode:
                 key = ("worker exit", str(result.returncode), result.stderr.strip())
                 differences.setdefault(key, []).append(case.get("name", "?"))
                 compared += 1
                 continue
-            actual = json.loads(result.stdout)
+            protocol = [line[len(PROTOCOL_PREFIX):] for line in result.stderr.splitlines()
+                        if line.startswith(PROTOCOL_PREFIX)]
+            if not protocol:
+                raise ValueError("worker returned no protocol response")
+            actual = json.loads(protocol[-1])
+            actual["stdout"] = result.stdout
             expected = case["expected"]
             problem = next((field for field in FIELDS if expected.get(field) != actual.get(field)), None)
             compared += 1

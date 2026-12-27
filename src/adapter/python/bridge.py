@@ -41,25 +41,54 @@ def answer(line : String) : String
   return %({{"error":"invalid request"}}) if fields.nil?
   args_value = fields["args"]?
   kwargs_value = fields["kwargs"]?
-  args = args_value.nil? ? nil : args_value.as_a?
-  kwargs = kwargs_value.nil? ? nil : kwargs_value.as_h?
+  args = args_value.nil? ? ([] of Any) : args_value.as_a?
+  kwargs = kwargs_value.nil? ? ({{}} of String => Any) : kwargs_value.as_h?
   return %({{"error":"args and kwargs must be an array and object"}}) if args.nil? || kwargs.nil?
+  args_before = JSON.to_json(args)
+  kwargs_before = JSON.to_json(kwargs)
   result = migrated(args, kwargs)
-  %({{"return":#{{result.to_json}},"error":null,"stdout":"","modified_args":null,"modified_kwargs":null}})
+  changed_args = JSON.to_json(args) == args_before ? "null" : JSON.to_json(args)
+  changed_kwargs = JSON.to_json(kwargs) == kwargs_before ? "null" : JSON.to_json(kwargs)
+  error_fields = result.as_h?
+  error = error_fields.nil? ? nil : error_fields["$error"]?
+  if !error.nil?
+    return %({{"return":null,"error":#{{error.to_json}},"stdout":"","modified_args":#{{changed_args}},"modified_kwargs":#{{changed_kwargs}}}})
+  end
+  %({{"return":#{{result.to_json}},"error":null,"stdout":"","modified_args":#{{changed_args}},"modified_kwargs":#{{changed_kwargs}}}})
+end
+
+def safe_answer(line : String) : String
+  group do |g|
+    task = g.spawn {{ answer(line) }}
+    result = task.value
+    case result
+    in String then result
+    in Panicked then %({{"return":null,"error":{{"type":"Panicked","message":#{{JSON.to_json(result.text)}}}},"stdout":"","modified_args":null,"modified_kwargs":null}})
+    end
+  end
 end
 
 while line = STDIN.read_line
-  STDOUT.puts answer(line)
-  STDOUT.flush
+  STDERR.puts "IYI_JSON:" + safe_answer(line)
+  STDERR.flush
 end
 ''', encoding="utf-8")
         wrapper = f'''"""Generated wrapper for {function_name}; pass the compiled iyi worker path."""
 import base64
+import builtins
 import json
 import math
+from pathlib import Path
 import subprocess
+import sys
 
-WORKER = "./{function_name}"
+WORKER = str(Path(__file__).resolve().with_name("{function_name}"))
+WORKER_TIMEOUT = 10
+
+class IyiRemoteError(Exception):
+    def __init__(self, remote_type, message):
+        super().__init__(message)
+        self.remote_type = remote_type
 
 def _encode(value):
     if value is None or isinstance(value, (str, bool)):
@@ -73,8 +102,12 @@ def _encode(value):
     if isinstance(value, (list, tuple)):
         return [_encode(item) for item in value]
     if isinstance(value, dict):
+        if not all(isinstance(key, str) for key in value):
+            raise TypeError("dictionary keys must be strings")
         return {{key: _encode(item) for key, item in value.items()}}
-    return value
+    if isinstance(value, int) or isinstance(value, float):
+        return value
+    raise TypeError(f"unsupported value: {{type(value).__name__}}")
 
 def _decode(value):
     if isinstance(value, list):
@@ -91,13 +124,38 @@ def _decode(value):
 
 def {function_name}(*args, **kwargs):
     request = {{"args": _encode(args), "kwargs": _encode(kwargs)}}
-    result = subprocess.run([WORKER], input=json.dumps(request, ensure_ascii=True) + "\\n",
-                            capture_output=True, text=True, check=False)
+    try:
+        result = subprocess.run([WORKER], input=json.dumps(request, ensure_ascii=True) + "\\n",
+                                capture_output=True, text=True, encoding="utf-8", errors="replace",
+                                check=False, timeout=WORKER_TIMEOUT)
+    except subprocess.TimeoutExpired as error:
+        raise TimeoutError(f"iyi worker timed out after {{WORKER_TIMEOUT}} seconds") from error
     if result.returncode:
         raise RuntimeError(result.stderr or f"iyi worker exited {{result.returncode}}")
-    response = json.loads(result.stdout)
+    if result.stdout:
+        sys.stdout.write(result.stdout)
+    protocol = [line for line in result.stderr.splitlines() if line.startswith("IYI_JSON:")]
+    if not protocol:
+        raise RuntimeError("iyi worker returned no protocol response")
+    try:
+        response = json.loads(protocol[-1][len("IYI_JSON:"):])
+    except json.JSONDecodeError as error:
+        raise RuntimeError("iyi worker returned invalid protocol JSON") from error
+    if not isinstance(response, dict):
+        raise RuntimeError("iyi worker returned a non-object protocol response")
     if response.get("error"):
-        raise RuntimeError(response["error"].get("message", "iyi worker failed"))
+        remote = response["error"]
+        if isinstance(remote, dict):
+            remote_type = remote.get("type", "IyiRemoteError")
+            message = remote.get("message", "iyi worker failed")
+        else:
+            remote_type, message = "IyiRemoteError", str(remote)
+        error_class = getattr(builtins, remote_type, None)
+        if isinstance(error_class, type) and issubclass(error_class, Exception):
+            raise error_class(message)
+        raise IyiRemoteError(remote_type, message)
+    if "return" not in response:
+        raise RuntimeError("iyi worker protocol response has no return value")
     return _decode(response["return"])
 '''
         (out / f"{function_name}_wrapper.py").write_text(wrapper, encoding="utf-8")

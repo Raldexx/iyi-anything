@@ -91,6 +91,9 @@ iyi-anything build normalize
 ```
 
 The generated iyi function is a TODO stub. Implement it before using the wrapper in an application.
+To preserve a Python exception, return an error marker from `migrated`, for example
+`Any.new({"$error" => Any.new({"type" => Any.new("ValueError"), "message" => Any.new("bad input")})})`.
+The wrapper recreates built-in Python exception types; other names become `IyiRemoteError`.
 After building the worker, replay the saved function cases against it:
 
 ```bash

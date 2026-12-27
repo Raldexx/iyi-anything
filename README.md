@@ -106,6 +106,16 @@ Rerun one recorded case by its generated name, such as `normalize-2`:
 iyi-anything replay normalize --worker iyi/normalize/normalize --case normalize-2
 ```
 
+Run the current completion checks for a migrated function:
+
+```bash
+iyi-anything gate normalize
+```
+
+The gate checks the Iyi source, runs `iyi vet`, `iyi fmt --check`, and the project Iyi tests,
+then builds the worker and replays the recorded cases. Hidden inputs and tamper detection
+are not implemented yet.
+
 Replay groups cases with the same mismatch so repeated differences show one report.
 
 Records are saved to `.iyi-anything/recorded.jsonl`. Environment variables and outputs are stored in plain text, so do not include sensitive information.

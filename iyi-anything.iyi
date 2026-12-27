@@ -19,6 +19,7 @@ USAGE = "Usage:
   iyi-anything build <function>
   iyi-anything replay <function> --worker <iyi-worker>
   iyi-anything replay <function> --worker <iyi-worker> --case <case-name>
+  iyi-anything gate <function>
   iyi-anything record <cases.jsonl> [--timeout SECONDS] -- <original program>
   iyi-anything replay [--timeout SECONDS] -- <new program>
 exit codes: 0 passed, 1 differences found, 2 tool error"
@@ -110,11 +111,12 @@ def bridge_function(name : String, module_path : String) : Int32
 end
 
 def replay_function(name : String, worker : String, case_name : String? = nil) : Int32
-  fail("#{worker} not found") unless File.exists?(worker)
+  resolved_worker = File.exists?(worker) ? worker : (File.exists?(worker + ".exe") ? worker + ".exe" : worker)
+  fail("#{worker} not found") unless File.exists?(resolved_worker)
   cases = ".iyi-anything/units/#{name}/cases.jsonl"
   fail("no function recording found; run 'record #{name}' first") unless File.exists?(cases)
   py = ENV.fetch("PYTHON", "python3")
-  args = [ROOT + "/src/adapter/python/replay.py", absolute(worker), cases]
+  args = [ROOT + "/src/adapter/python/replay.py", absolute(resolved_worker), cases]
   args += ["--case", case_name] if !case_name.nil?
   result = Process.run(py, args)
   if result.is_a?(ProcessResult)
@@ -153,6 +155,52 @@ def build_function(name : String) : Int32
     fail("could not run iyi builder '#{compiler}' (error #{built.code}); set IYI if needed")
   end
   fail("could not run iyi builder")
+end
+
+def gate_step(label : String, compiler : String, args : Array(String)) : Int32
+  puts "gate: #{label}"
+  result = Process.run(compiler, args)
+  if result.is_a?(ProcessResult)
+    print result.stdout
+    STDERR.print result.stderr
+    return result.exit_code
+  end
+  if result.is_a?(ProcessError)
+    fail("could not run gate step '#{label}' with '#{compiler}' (error #{result.code})")
+  end
+  fail("could not run gate step '#{label}'")
+end
+
+def gate_function(name : String) : Int32
+  source = "iyi/#{name}/#{name}.iyi"
+  worker = "iyi/#{name}/#{name}"
+  cases = ".iyi-anything/units/#{name}/cases.jsonl"
+  fail("#{source} not found; run 'bridge #{name}' first") unless File.exists?(source)
+  fail("no function recording found; run 'record #{name}' first") unless File.exists?(cases)
+  if File.read(source).includes?("TODO: migrate #{name}")
+    puts "gate failed: unfinished migration skeleton"
+    return 1
+  end
+  compiler = ENV.fetch("IYI", "iyi")
+  steps = [
+    {"type check", ["check", "-f", "json", source]},
+    {"static analysis", ["vet", source]},
+    {"format", ["fmt", "--check", source]},
+    {"iyi tests", ["test"]}
+  ]
+  steps.each do |step|
+    code = gate_step(step[0], compiler, step[1])
+    if code != 0
+      puts "gate failed: #{step[0]} (exit #{code})"
+      return 1
+    end
+  end
+  code = build_function(name)
+  return 1 if code != 0
+  code = replay_function(name, worker)
+  return 1 if code != 0
+  puts "gate passed: #{name}"
+  0
 end
 
 def record_cases(path : String, command : Array(String), ms : Int32) : Int32
@@ -234,6 +282,7 @@ def main(argv : Array(String)) : Int32
   end
   return bridge_function(argv[1], argv[3]) if argv.size == 4 && argv[0] == "bridge" && argv[2] == "--module"
   return build_function(argv[1]) if argv.size == 2 && argv[0] == "build"
+  return gate_function(argv[1]) if argv.size == 2 && argv[0] == "gate"
   return replay_function(argv[1], argv[3]) if argv.size == 4 && argv[0] == "replay" && argv[2] == "--worker"
   return replay_function(argv[1], argv[3], argv[5]) if argv.size == 6 && argv[0] == "replay" && argv[2] == "--worker" && argv[4] == "--case"
   split = argv.index("--")

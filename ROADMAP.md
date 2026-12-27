@@ -29,8 +29,8 @@ The following are deliberately **out of scope for 1.0**:
 | 0.1 | Tests passed on Linux and Windows. The example run is still pending on Windows. |
 | 0.2 | Complete. Worker, hard-value, and Windows experiments have written results and decisions. |
 | 0.3 | Complete. Five functions recorded from itsdangerous; manual, edge-case, and pytest-derived inputs work. |
-| 0.4 | In progress. `bridge` generates a worker skeleton and Python wrapper; function replay is implemented. |
-| 0.5 and later | Not started. |
+| 0.4 | Complete. A Python function was recorded, bridged, implemented in iyi, built, replayed, and called through its Python wrapper. |
+| 0.5 | In progress. `gate <function>` checks the Iyi source, runs project Iyi tests, builds the worker, and replays its recording. Hidden-case and tamper checks remain. |
 
 ## Experiments Before Starting
 

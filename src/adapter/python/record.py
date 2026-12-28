@@ -6,8 +6,10 @@ import importlib.util
 import inspect
 import io
 import json
+import math
 import types
 import sys
+import secrets
 from pathlib import Path
 
 
@@ -48,9 +50,11 @@ def invoke(function, entry):
     try:
         with contextlib.redirect_stdout(output):
             result = function(*args, **kwargs)
-        recorded = {"return": encode(result), "error": None}
+        failure = None
     except Exception as error:
-        recorded = {"return": None, "error": {"type": type(error).__name__, "message": str(error)}}
+        result, failure = None, {"type": type(error).__name__, "message": str(error)}
+    # Encoded outside the try: an unsupported result is a tool error, not the function's error.
+    recorded = {"return": encode(result), "error": failure}
     recorded["stdout"] = output.getvalue()
     recorded["modified_args"] = encode(args) if args != before_args else None
     recorded["modified_kwargs"] = encode(kwargs) if kwargs != before_kwargs else None
@@ -111,6 +115,71 @@ def edge_inputs(function):
     return cases
 
 
+def perturb(value):
+    if isinstance(value, bool):
+        return not value
+    if isinstance(value, int):
+        return value + secrets.choice((-1, 1)) * (secrets.randbelow(2001) + 1)
+    if isinstance(value, float):
+        return secrets.SystemRandom().uniform(-1000000.0, 1000000.0) if not math.isfinite(value) else value + secrets.choice((-1, 1)) * secrets.SystemRandom().uniform(0.01, 10.0)
+    if isinstance(value, str):
+        return value + "_iyi_hidden_" + secrets.token_hex(4)
+    if isinstance(value, bytes):
+        return value + secrets.token_bytes(2)
+    if isinstance(value, list):
+        if not value:
+            return ["iyi_hidden_" + secrets.token_hex(4)]
+        index = secrets.randbelow(len(value))
+        changed = perturb(value[index])
+        if changed is None:
+            return value + ["iyi_hidden_" + secrets.token_hex(4)]
+        result = list(value)
+        result[index] = changed
+        return result
+    if isinstance(value, dict):
+        if not value:
+            return {"iyi_hidden_" + secrets.token_hex(4): 1}
+        key = secrets.choice(list(value))
+        changed = perturb(value[key])
+        if changed is None:
+            return {**value, "iyi_hidden_" + secrets.token_hex(4): 1}
+        result = dict(value)
+        result[key] = changed
+        return result
+    return None
+
+
+def hidden_inputs(recorded_cases, count):
+    bases = [case.get("input") for case in recorded_cases if isinstance(case, dict)]
+    bases = [decode(copy.deepcopy(item)) for item in bases if isinstance(item, dict)]
+    if not bases:
+        raise ValueError("recording has no usable inputs for hidden cases")
+    generated, seen = [], set()
+    for _ in range(count * 20):
+        base = copy.deepcopy(secrets.choice(bases))
+        slots = [("args", index) for index in range(len(base.get("args", [])))]
+        slots += [("kwargs", key) for key in base.get("kwargs", {})]
+        secrets.SystemRandom().shuffle(slots)
+        for group, key in slots:
+            values = base[group]
+            changed = perturb(values[key])
+            if changed is None:
+                continue
+            values[key] = changed
+            break
+        else:
+            continue
+        identity = json.dumps(encode(base), sort_keys=True, separators=(",", ":"))
+        if identity not in seen:
+            seen.add(identity)
+            generated.append(base)
+        if len(generated) == count:
+            break
+    if not generated:
+        raise ValueError("recorded inputs contain no values that can be varied")
+    return generated
+
+
 def main():
     if len(sys.argv) < 4:
         print("usage: record.py <module.py> <function> <inputs-json | --edge-cases | --from-tests pytest [args...]>", file=sys.stderr)
@@ -118,6 +187,16 @@ def main():
     path, name, raw_inputs = sys.argv[1:4]
     try:
         edge_mode = raw_inputs == "--edge-cases"
+        hidden_mode = raw_inputs == "--hidden"
+        hidden_bases = []
+        hidden_count = 0
+        if hidden_mode:
+            if len(sys.argv) != 6:
+                raise ValueError("--hidden requires a recording path and case count")
+            hidden_count = int(sys.argv[5])
+            if not 1 <= hidden_count <= 100:
+                raise ValueError("hidden case count must be between 1 and 100")
+            hidden_bases = [json.loads(line) for line in Path(sys.argv[4]).read_text(encoding="utf-8").splitlines() if line.strip()]
         if raw_inputs == "--from-tests":
             try:
                 import pytest
@@ -172,7 +251,7 @@ def main():
             if test_status not in (0, 1):
                 raise ValueError(f"pytest returned status {test_status}")
             inputs = calls
-        elif not edge_mode:
+        elif not edge_mode and not hidden_mode:
             if Path(raw_inputs).is_file():
                 raw_inputs = Path(raw_inputs).read_text(encoding="utf-8")
             inputs = json.loads(raw_inputs)
@@ -190,6 +269,8 @@ def main():
             raise ValueError(f"function not found: {name}")
         if edge_mode:
             inputs = edge_inputs(function)
+        elif hidden_mode:
+            inputs = hidden_inputs(hidden_bases, hidden_count)
         if not isinstance(inputs, list) or not inputs or not all(isinstance(item, dict) for item in inputs):
             raise ValueError("no function calls captured; inputs must be a non-empty JSON array")
         for index, entry in enumerate(inputs, 1):

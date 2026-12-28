@@ -30,7 +30,7 @@ The following are deliberately **out of scope for 1.0**:
 | 0.2 | Complete. Worker, hard-value, and Windows experiments have written results and decisions. |
 | 0.3 | Complete. Five functions recorded from itsdangerous; manual, edge-case, and pytest-derived inputs work. |
 | 0.4 | Complete. A Python function was recorded, bridged, implemented in iyi, built, replayed, and called through its Python wrapper. |
-| 0.5 | In progress. `gate <function>` checks source integrity, Iyi quality, project tests, build, and replay; hidden inputs remain. |
+| 0.5 | In progress. `gate <function>` checks source and case integrity, Iyi quality, project tests, build, recorded cases, and 20 private randomized cases. Broader tamper resistance remains. |
 
 ## Experiments Before Starting
 
@@ -81,7 +81,7 @@ It is like placing an order with a kitchen helper through a window.
 
 - **Advantages:** No memory-manager issue, usable from any language, and the main application stays alive if the helper crashes.
 - **Disadvantages:** Every call has communication overhead. It may be slow for small, frequently called functions; batch calls will be needed.
-- **Status:** Not tested yet. This is the first task in 0.2.
+- **Status:** Tested in 0.2 on Linux and Windows; adopted.
 
 FFI and WebAssembly can be added later as performance options; the interface will remain the same.
 

@@ -62,7 +62,7 @@ def safe_answer(line : String) : String
     task = g.spawn {{ answer(line) }}
     result = task.value
     case result
-    in String then result
+    in String   then result
     in Panicked then %({{"return":null,"error":{{"type":"Panicked","message":#{{JSON.to_json(result.text)}}}},"stdout":"","modified_args":null,"modified_kwargs":null}})
     end
   end
@@ -152,7 +152,12 @@ def {function_name}(*args, **kwargs):
             remote_type, message = "IyiRemoteError", str(remote)
         error_class = getattr(builtins, remote_type, None)
         if isinstance(error_class, type) and issubclass(error_class, Exception):
-            raise error_class(message)
+            try:
+                rebuilt = error_class(message)
+            except TypeError:  # e.g. UnicodeDecodeError needs five arguments
+                rebuilt = None
+            if rebuilt is not None:
+                raise rebuilt
         raise IyiRemoteError(remote_type, message)
     if "return" not in response:
         raise RuntimeError("iyi worker protocol response has no return value")

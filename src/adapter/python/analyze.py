@@ -4,6 +4,11 @@ import sys
 from pathlib import Path
 
 
+# os.path helpers that only work on the string and never touch the disk.
+PURE_PATH_CALLS = {f"os.path.{name}" for name in (
+    "basename", "commonprefix", "dirname", "isabs", "join", "normcase", "normpath", "split", "splitdrive", "splitext")}
+
+
 def dotted(node):
     parts = []
     while isinstance(node, ast.Attribute):
@@ -23,7 +28,7 @@ def analyze(path):
             module_names.update(n.id for target in targets for n in ast.walk(target) if isinstance(n, ast.Name))
         elif isinstance(node, ast.Import):
             for item in node.names:
-                aliases[item.asname or item.name.split(".")[0]] = item.name
+                aliases[item.asname or item.name.split(".")[0]] = item.name if item.asname else item.name.split(".")[0]
         elif isinstance(node, ast.ImportFrom):
             for item in node.names:
                 binding = item.asname or item.name
@@ -31,7 +36,7 @@ def analyze(path):
                 aliases[binding] = imported
                 if (node.module or "").endswith(".globals") or item.name in {"current_app", "request", "session", "g"}:
                     state_bindings.add(binding)
-    functions = []
+    functions, methods = [], set()
 
     def collect(body, prefix=""):
         for item in body:
@@ -39,6 +44,7 @@ def analyze(path):
                 functions.append((prefix + item.name, item))
             elif isinstance(item, ast.ClassDef):
                 collect(item.body, prefix + item.name + ".")
+                methods.update(name for name, _ in functions if name.startswith(prefix + item.name + "."))
 
     collect(tree.body)
     print(f"Functions in {path}:")
@@ -50,6 +56,8 @@ def analyze(path):
             local_names.add(fn.args.vararg.arg)
         if fn.args.kwarg:
             local_names.add(fn.args.kwarg.arg)
+        if qualified_name in methods:
+            reasons.add("class method")
         for node in ast.walk(fn):
             if isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr, ast.For, ast.AsyncFor)):
                 targets = node.targets if isinstance(node, ast.Assign) else [node.target]
@@ -65,6 +73,8 @@ def analyze(path):
                 root = name.split(".")[0]
                 resolved = aliases.get(root, root) + name[len(root):]
                 file_methods = (".open", ".read_text", ".write_text", ".read_bytes", ".write_bytes", ".iterdir", ".mkdir", ".unlink", ".exists")
+                if resolved in PURE_PATH_CALLS:
+                    continue
                 if name == "open" or resolved.startswith(("os.", "pathlib.", "shutil.")) or resolved.endswith(file_methods) or resolved.rsplit(".", 1)[-1] in {"send_file", "send_from_directory"}:
                     reasons.add("file I/O")
                 if resolved.startswith(("socket.", "requests.", "urllib.", "httpx.", "http.client.")):

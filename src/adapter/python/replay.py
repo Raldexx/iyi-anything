@@ -20,9 +20,19 @@ def main():
     if not path.is_file():
         print(f"replay: recording not found: {cases_path}", file=sys.stderr)
         return 2
+    return run(worker, path.read_text(encoding="utf-8").splitlines(), selected)
+
+
+def typed(value):
+    # JSON text keeps True, 1, 1.0 and -0.0 apart; Python's == does not.
+    return json.dumps(value, sort_keys=True)
+
+
+def run(worker, lines, selected=None, private=False):
+    """Compare a worker with case lines. A private run never prints case names or values."""
     passed = compared = unstable = 0
     differences = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in lines:
         if not line.strip():
             continue
         try:
@@ -55,7 +65,7 @@ def main():
             actual = json.loads(protocol[-1])
             actual["stdout"] = result.stdout
             expected = case["expected"]
-            problem = next((field for field in FIELDS if expected.get(field) != actual.get(field)), None)
+            problem = next((field for field in FIELDS if typed(expected.get(field)) != typed(actual.get(field))), None)
             compared += 1
             if problem is None:
                 passed += 1
@@ -68,6 +78,13 @@ def main():
     if selected is not None and compared + unstable == 0:
         print(f"replay: case not found: {selected}", file=sys.stderr)
         return 2
+    if private:
+        counts = {}
+        for (field, _, _), names in differences.items():
+            counts[field] = counts.get(field, 0) + len(names)
+        for field, count in counts.items():
+            print(f"{field} differs in {count} hidden case(s)")
+        differences = {}
     for (field, expected_value, actual_value), names in differences.items():
         cases = ", ".join(names)
         print(f"{field} differs in {len(names)} case(s) [{cases}]; expected {expected_value}, got {actual_value}")

@@ -114,7 +114,9 @@ iyi-anything gate normalize
 
 The gate verifies that the original Python source and recorded cases have not changed, checks
 the Iyi source, runs `iyi vet`, `iyi fmt --check`, and the project Iyi tests, then builds the
-worker and replays the recorded cases. Hidden input generation is not implemented yet.
+worker and replays both the recorded cases and 20 fresh randomized variations. The variations
+are kept in memory only, and their report shows which field differs and how often, never the
+values. The project needs at least one `*_test.iyi` file, or the test step fails.
 
 Replay groups cases with the same mismatch so repeated differences show one report.
 

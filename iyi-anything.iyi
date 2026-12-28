@@ -122,8 +122,12 @@ def bridge_function(name : String, module_path : String) : Int32
   fail("could not run Python bridge generator")
 end
 
+def resolve_worker(worker : String) : String
+  File.exists?(worker) ? worker : (File.exists?(worker + ".exe") ? worker + ".exe" : worker)
+end
+
 def replay_function(name : String, worker : String, case_name : String? = nil) : Int32
-  resolved_worker = File.exists?(worker) ? worker : (File.exists?(worker + ".exe") ? worker + ".exe" : worker)
+  resolved_worker = resolve_worker(worker)
   fail("#{worker} not found") unless File.exists?(resolved_worker)
   cases = ".iyi-anything/units/#{name}/cases.jsonl"
   fail("no function recording found; run 'record #{name}' first") unless File.exists?(cases)
@@ -225,6 +229,19 @@ def gate_function(name : String) : Int32
   return 1 if code != 0
   code = replay_function(name, worker)
   return 1 if code != 0
+  hidden = Process.run(py, [ROOT + "/src/adapter/python/hidden.py", "iyi/#{name}/unit.json", cases, "20", absolute(resolve_worker(worker))])
+  if hidden.is_a?(ProcessResult)
+    print hidden.stdout
+    STDERR.print hidden.stderr
+    if hidden.exit_code != 0
+      puts "gate failed: hidden cases"
+      return 1
+    end
+  elsif hidden.is_a?(ProcessError)
+    fail("could not run hidden cases with '#{py}' (error #{hidden.code})")
+  else
+    fail("could not run hidden cases")
+  end
   puts "gate passed: #{name}"
   0
 end

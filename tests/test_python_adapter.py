@@ -1,5 +1,7 @@
 import importlib.util
 import json
+import shutil
+import pytest
 import math
 import subprocess
 import sys
@@ -161,3 +163,106 @@ def test_recording_fingerprint_detects_source_and_case_changes(tmp_path, monkeyp
         assert "case file changed" in capsys.readouterr().err
     finally:
         sys.argv = old_argv
+
+
+def test_hidden_inputs_are_fresh_and_do_not_change_the_recording():
+    record = load_module("record_adapter", ROOT / "src/adapter/python/record.py")
+    original = {"name": "known", "input": {"args": [12], "kwargs": {"label": "base"}}}
+    snapshot = json.loads(json.dumps(original))
+    hidden = record.hidden_inputs([original], 12)
+
+    assert len(hidden) == 12
+    assert original == snapshot
+    assert len({json.dumps(item, sort_keys=True) for item in hidden}) == 12
+    assert all(item != original["input"] for item in hidden)
+
+
+def fake_replay(monkeypatch, expected, actual):
+    replay = load_module("replay_adapter_fake", ROOT / "src/adapter/python/replay.py")
+    response = {"error": None, "modified_args": None, "modified_kwargs": None, "return": actual}
+
+    def run(*args, **kwargs):
+        return subprocess.CompletedProcess(args, 0, "", "IYI_JSON:" + json.dumps(response))
+
+    monkeypatch.setattr(replay.subprocess, "run", run)
+    case = {"name": "f-1", "input": {"args": [1694]},
+            "expected": {"error": None, "modified_args": None, "modified_kwargs": None,
+                         "return": expected, "stdout": ""}}
+    return replay, [json.dumps(case)]
+
+
+@pytest.mark.parametrize("expected, actual", [(True, 1), (1, 1.0), (0.0, -0.0), ([1], [True])])
+def test_replay_does_not_confuse_value_types(monkeypatch, expected, actual):
+    replay, lines = fake_replay(monkeypatch, expected, actual)
+    assert replay.run("worker", lines) == 1
+
+
+def test_hidden_report_reveals_no_values(monkeypatch, capsys):
+    replay, lines = fake_replay(monkeypatch, 847, 42)
+    assert replay.run("worker", lines, private=True) == 1
+    output = capsys.readouterr().out
+    assert "return differs in 1 hidden case(s)" in output
+    assert not any(secret in output for secret in ("847", "42", "1694", "f-1"))
+
+
+def test_unsupported_return_type_is_a_tool_error_not_a_recorded_exception():
+    record = load_module("record_adapter_types", ROOT / "src/adapter/python/record.py")
+    with pytest.raises(TypeError, match="unsupported value: set"):
+        record.invoke(lambda: {1}, {})
+
+
+def test_hidden_integers_also_go_below_the_recorded_value():
+    record = load_module("record_adapter_sign", ROOT / "src/adapter/python/record.py")
+    values = [record.perturb(0) for _ in range(200)]
+    assert min(values) < 0 < max(values)
+    assert 0 not in values
+
+
+def bridged(tmp_path, source):
+    module = tmp_path / "m.py"
+    module.write_text(source, encoding="utf-8")
+    subprocess.run([sys.executable, str(ROOT / "src/adapter/python/bridge.py"), str(module), "f",
+                    str(tmp_path / "out")], check=True, capture_output=True)
+    return tmp_path / "out"
+
+
+def test_wrapper_reports_exceptions_that_need_several_arguments(tmp_path, monkeypatch):
+    out = bridged(tmp_path, "def f(x):\n    return x\n")
+    wrapper = load_module("generated_wrapper", out / "f_wrapper.py")
+    response = {"error": {"type": "UnicodeDecodeError", "message": "bad byte"}}
+
+    def run(*args, **kwargs):
+        return subprocess.CompletedProcess(args, 0, "", "IYI_JSON:" + json.dumps(response))
+
+    monkeypatch.setattr(wrapper.subprocess, "run", run)
+    with pytest.raises(wrapper.IyiRemoteError, match="bad byte") as caught:
+        wrapper.f(1)
+    assert caught.value.remote_type == "UnicodeDecodeError"
+
+
+@pytest.mark.skipif(shutil.which("iyi") is None, reason="iyi compiler not installed")
+def test_generated_skeleton_is_already_formatted(tmp_path):
+    out = bridged(tmp_path, "def f(x):\n    return x\n")
+    subprocess.run(["iyi", "fmt", "--check", str(out / "f.iyi")], check=True)
+
+
+def test_analyze_allows_pure_path_helpers_and_rejects_methods(tmp_path, capsys):
+    analyzer = load_module("analyze_adapter", ROOT / "src/adapter/python/analyze.py")
+    module = tmp_path / "m.py"
+    module.write_text("import os\nimport os.path\n"
+                      "def joined(a):\n    return os.path.join(a, 'b')\n"
+                      "def checked(a):\n    return os.path.isfile(a)\n"
+                      "class C:\n    def method(self):\n        return 1\n", encoding="utf-8")
+    analyzer.analyze(str(module))
+    output = capsys.readouterr().out
+    assert "joined: migratable" in output
+    assert "checked: not migratable yet: file I/O" in output
+    assert "C.method: not migratable yet: class method" in output
+
+
+def test_hidden_report_is_one_line_per_field(monkeypatch, capsys):
+    replay, lines = fake_replay(monkeypatch, 847, 42)
+    other = json.loads(lines[0])
+    other["name"], other["expected"]["return"] = "f-2", 900
+    assert replay.run("worker", lines + [json.dumps(other)], private=True) == 1
+    assert "return differs in 2 hidden case(s)" in capsys.readouterr().out

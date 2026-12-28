@@ -118,7 +118,10 @@ worker and replays both the recorded cases and 20 fresh randomized variations. T
 are kept in memory only, and their report shows which field differs and how often, never the
 values. If every argument is a `True`/`False` flag and all combinations are already recorded, the
 gate says so and passes this step. Otherwise it fails unless 20 new inputs can be generated.
-The project needs at least one `*_test.iyi` file, or the test step fails.
+Before compiling, the
+gate also rejects source that names `File`, `Dir`, `require`, `lib` or macros, or imports anything
+but pure std modules. This is a text check, not a sandbox, so such a word inside a string is rejected
+too. The project needs at least one `*_test.iyi` file, or the test step fails.
 
 Replay groups cases with the same mismatch so repeated differences show one report.
 

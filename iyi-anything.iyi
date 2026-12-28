@@ -8,6 +8,7 @@ import std/process::{Process, ProcessResult, ProcessError}
 import src/case::{Case, Recorded, parse_case, parse_recorded, recorded_line}
 import src/runner::{run_case}
 import src/compare::{difference}
+import src/cheat::{cheat_reason}
 
 USAGE = "Usage:
   iyi-anything init
@@ -209,6 +210,12 @@ def gate_function(name : String) : Int32
   end
   if File.read(source).includes?("TODO: migrate #{name}")
     puts "gate failed: unfinished migration skeleton"
+    return 1
+  end
+  # Before any compiler step: macros run at compile time.
+  reason = cheat_reason(File.read(source))
+  if !reason.nil?
+    puts "gate failed: cheat detection, #{reason}"
     return 1
   end
   compiler = ENV.fetch("IYI", "iyi")

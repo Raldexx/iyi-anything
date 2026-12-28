@@ -1,0 +1,35 @@
+# Unit tests for the source check that gate runs before compiling a migration.
+import src/cheat::{cheat_reason}
+
+def rejected(source : String) : Nil
+  raise "should have been rejected: #{source}" if cheat_reason(source).nil?
+end
+
+def accepted(source : String) : Nil
+  reason = cheat_reason(source)
+  raise "should have been accepted (#{reason}): #{source}" unless reason.nil?
+end
+
+test "rejects_reading_files" do
+  rejected("x = File.read(\"cases.jsonl\")")
+  rejected("reader = ::File\n")
+  rejected("y = 4/File.size(\"a\")")
+  rejected("text = \"\#{File.read(\"a\")}\"")
+  rejected("Dir.current")
+end
+
+test "rejects_ways_to_reach_outside_code" do
+  rejected("require \"./answers\"")
+  rejected("import std/process::{Process}")
+  rejected("import std/env::{ENV}")
+  rejected("import src/answers::{lookup}")
+  rejected("x = Program.env(\"HOME\")")
+  rejected("@[Unsafe(\"because\")]\nlib C\nend")
+  rejected("x = {{ read_file(\"cases.jsonl\") }}")
+end
+
+test "accepts_pure_code_and_comments" do
+  accepted("module iyi/twice\n\nimport std/json::{JSON, Any}\nimport std/math\n")
+  accepted("# File.read is only mentioned in this comment\nx = 1\n")
+  accepted("files = 2\nprofile = \"a file\"\n")
+end

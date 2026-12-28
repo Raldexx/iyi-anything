@@ -1,0 +1,50 @@
+# Static check of a migrated function's source. It is not a sandbox: it rejects the
+# direct ways of reading recorded answers or running the original code.
+module src/cheat
+
+import std/text
+
+FORBIDDEN = ["File", "Dir", "Program", "Std", "require", "lib", "fun", "asm", "Unsafe", "Link", "LibC"]
+PURE_STD  = ["base32", "base64", "deque", "json", "levenshtein", "math", "set", "text", "unicode"]
+
+def word_char?(c : Char) : Bool
+  c.ascii_alphanumeric? || c == '_'
+end
+
+def words(line : String) : Array(String)
+  found = [] of String
+  current = ""
+  line.each_char do |c|
+    if word_char?(c)
+      current += c.to_s
+    elsif current != ""
+      found << current
+      current = ""
+    end
+  end
+  found << current if current != ""
+  found
+end
+
+# Returns nil when nothing forbidden is found.
+pub def cheat_reason(source : String) : String?
+  number = 0
+  source.split('\n').each do |line|
+    number += 1
+    text = line.strip
+    next if text == "#" || text.starts_with?("# ")
+    return "line #{number}: macros are not allowed" if text.includes?("{{") || text.includes?("{%")
+    found = words(text)
+    index = 0
+    while index < found.size
+      word = found[index]
+      return "line #{number}: '#{word}' is not allowed" if FORBIDDEN.includes?(word)
+      if word == "import"
+        pure = index + 2 < found.size && found[index + 1] == "std" && PURE_STD.includes?(found[index + 2])
+        return "line #{number}: only pure std modules can be imported" unless pure
+      end
+      index += 1
+    end
+  end
+  nil
+end

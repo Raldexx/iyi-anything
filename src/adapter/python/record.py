@@ -5,6 +5,7 @@ import copy
 import importlib.util
 import inspect
 import io
+import itertools
 import json
 import math
 import types
@@ -149,12 +150,38 @@ def perturb(value):
     return None
 
 
-def hidden_inputs(recorded_cases, count):
+def identity(entry):
+    call = {"args": entry.get("args", []), "kwargs": entry.get("kwargs", {})}
+    return json.dumps(encode(call), sort_keys=True, separators=(",", ":"))
+
+
+def recorded_inputs(recorded_cases):
     bases = [case.get("input") for case in recorded_cases if isinstance(case, dict)]
     bases = [decode(copy.deepcopy(item)) for item in bases if isinstance(item, dict)]
     if not bases:
         raise ValueError("recording has no usable inputs for hidden cases")
-    generated, seen = [], set()
+    return bases
+
+
+def all_inputs_recorded(recorded_cases):
+    """True when every argument is a bool and each combination is already recorded."""
+    bases = recorded_inputs(recorded_cases)
+    seen = {identity(base) for base in bases}
+    for base in bases:
+        args, kwargs = base.get("args", []), base.get("kwargs", {})
+        if not all(isinstance(value, bool) for value in [*args, *kwargs.values()]):
+            return False
+        # Lazy, so a function with many flags stops at the first missing combination.
+        for values in itertools.product((False, True), repeat=len(args) + len(kwargs)):
+            call = {"args": list(values[:len(args)]), "kwargs": dict(zip(kwargs, values[len(args):]))}
+            if identity(call) not in seen:
+                return False
+    return True
+
+
+def hidden_inputs(recorded_cases, count):
+    bases = recorded_inputs(recorded_cases)
+    generated, seen = [], {identity(base) for base in bases}
     for _ in range(count * 20):
         base = copy.deepcopy(secrets.choice(bases))
         slots = [("args", index) for index in range(len(base.get("args", [])))]
@@ -169,14 +196,14 @@ def hidden_inputs(recorded_cases, count):
             break
         else:
             continue
-        identity = json.dumps(encode(base), sort_keys=True, separators=(",", ":"))
-        if identity not in seen:
-            seen.add(identity)
+        key = identity(base)
+        if key not in seen:
+            seen.add(key)
             generated.append(base)
         if len(generated) == count:
             break
-    if not generated:
-        raise ValueError("recorded inputs contain no values that can be varied")
+    if len(generated) < count:
+        raise ValueError(f"only {len(generated)} of {count} new hidden inputs could be generated; record more inputs")
     return generated
 
 

@@ -266,3 +266,45 @@ def test_hidden_report_is_one_line_per_field(monkeypatch, capsys):
     other["name"], other["expected"]["return"] = "f-2", 900
     assert replay.run("worker", lines + [json.dumps(other)], private=True) == 1
     assert "return differs in 2 hidden case(s)" in capsys.readouterr().out
+
+
+def recorded(*inputs):
+    return [{"name": f"f-{index}", "input": item} for index, item in enumerate(inputs, 1)]
+
+
+def test_hidden_inputs_are_exhausted_only_when_every_combination_is_recorded():
+    record = load_module("record_adapter_space", ROOT / "src/adapter/python/record.py")
+    yes, no = {"args": [True], "kwargs": {}}, {"args": [False]}
+
+    assert record.all_inputs_recorded(recorded(yes, no))
+    assert record.all_inputs_recorded(recorded({"args": []}))
+    assert not record.all_inputs_recorded(recorded(yes))
+    assert not record.all_inputs_recorded(recorded({"args": [1]}, {"args": [0]}))
+
+
+def test_hidden_inputs_fail_when_not_enough_new_ones_exist():
+    record = load_module("record_adapter_short", ROOT / "src/adapter/python/record.py")
+    with pytest.raises(ValueError, match="only 1 of 20 new hidden inputs"):
+        record.hidden_inputs(recorded({"args": [True]}), 20)
+
+
+def test_hidden_inputs_never_repeat_a_recorded_input():
+    record = load_module("record_adapter_fresh", ROOT / "src/adapter/python/record.py")
+    hidden = record.hidden_inputs(recorded({"args": [True, False]}, {"args": [False, False]}), 2)
+    assert sorted(item["args"] for item in hidden) == [[False, True], [True, True]]
+
+
+def test_hidden_step_passes_and_says_so_when_nothing_new_can_be_asked(tmp_path):
+    module = tmp_path / "m.py"
+    module.write_text("def f(x):\n    return not x\n", encoding="utf-8")
+    unit = tmp_path / "unit.json"
+    unit.write_text(json.dumps({"module": str(module), "function": "f"}), encoding="utf-8")
+    cases = tmp_path / "cases.jsonl"
+    cases.write_text("".join(json.dumps(item) + "\n" for item in recorded({"args": [True]}, {"args": [False]})),
+                     encoding="utf-8")
+
+    result = subprocess.run([sys.executable, str(ROOT / "src/adapter/python/hidden.py"), str(unit), str(cases),
+                             "20", "unused-worker"], capture_output=True, text=True)
+
+    assert result.returncode == 0
+    assert "no new inputs to ask" in result.stdout

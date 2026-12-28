@@ -21,8 +21,16 @@ def main():
     except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
         print(f"hidden: {error}", file=sys.stderr)
         return 2
-    from record import main as record_main
+    from record import all_inputs_recorded, main as record_main
     from replay import run
+    try:
+        lines = Path(cases_path).read_text(encoding="utf-8").splitlines()
+        if all_inputs_recorded([json.loads(line) for line in lines if line.strip()]):
+            print("hidden: every possible input is already recorded, no new inputs to ask")
+            return 0
+    except (OSError, ValueError, TypeError) as error:
+        print(f"hidden: {error}", file=sys.stderr)
+        return 2
     sys.argv = ["record.py", module, function, "--hidden", cases_path, str(count)]
     # The cases stay in memory, so the worker has no answer file to read.
     generated = io.StringIO()

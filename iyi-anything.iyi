@@ -20,7 +20,7 @@ USAGE = "Usage:
   iyi-anything build <function>
   iyi-anything replay <function> --worker <iyi-worker>
   iyi-anything replay <function> --worker <iyi-worker> --case <case-name>
-  iyi-anything gate <function>
+  iyi-anything gate <function> --seal <code>
   iyi-anything record <cases.jsonl> [--timeout SECONDS] -- <original program>
   iyi-anything replay [--timeout SECONDS] -- <new program>
 exit codes: 0 passed, 1 differences found, 2 tool error"
@@ -188,25 +188,29 @@ def gate_step(label : String, compiler : String, args : Array(String)) : Int32
   fail("could not run gate step '#{label}'")
 end
 
-def gate_function(name : String) : Int32
+def verify_recording(py : String, name : String, cases : String, seal : String) : Bool
+  verified = Process.run(py, [ROOT + "/src/adapter/python/fingerprint.py", "verify-unit", "iyi/#{name}/unit.json", cases, ".iyi-anything/units/#{name}/recorded-from.json", seal])
+  if verified.is_a?(ProcessResult)
+    print verified.stdout
+    STDERR.print verified.stderr
+    return verified.exit_code == 0
+  end
+  if verified.is_a?(ProcessError)
+    fail("could not verify recording integrity with '#{py}' (error #{verified.code})")
+  end
+  fail("could not verify recording integrity")
+end
+
+def gate_function(name : String, seal : String) : Int32
   source = "iyi/#{name}/#{name}.iyi"
   worker = "iyi/#{name}/#{name}"
   cases = ".iyi-anything/units/#{name}/cases.jsonl"
   fail("#{source} not found; run 'bridge #{name}' first") unless File.exists?(source)
   fail("no function recording found; run 'record #{name}' first") unless File.exists?(cases)
   py = ENV.fetch("PYTHON", "python3")
-  verified = Process.run(py, [ROOT + "/src/adapter/python/fingerprint.py", "verify-unit", "iyi/#{name}/unit.json", cases, ".iyi-anything/units/#{name}/recorded-from.json"])
-  if verified.is_a?(ProcessResult)
-    print verified.stdout
-    STDERR.print verified.stderr
-    if verified.exit_code != 0
-      puts "gate failed: recording integrity"
-      return 1
-    end
-  elsif verified.is_a?(ProcessError)
-    fail("could not verify recording integrity with '#{py}' (error #{verified.code})")
-  else
-    fail("could not verify recording integrity")
+  if !verify_recording(py, name, cases, seal)
+    puts "gate failed: recording integrity"
+    return 1
   end
   if File.read(source).includes?("TODO: migrate #{name}")
     puts "gate failed: unfinished migration skeleton"
@@ -248,6 +252,11 @@ def gate_function(name : String) : Int32
     fail("could not run hidden cases with '#{py}' (error #{hidden.code})")
   else
     fail("could not run hidden cases")
+  end
+  # Tests and the worker ran project code since the first check.
+  if !verify_recording(py, name, cases, seal)
+    puts "gate failed: recording changed during the gate"
+    return 1
   end
   puts "gate passed: #{name}"
   0
@@ -332,7 +341,7 @@ def main(argv : Array(String)) : Int32
   end
   return bridge_function(argv[1], argv[3]) if argv.size == 4 && argv[0] == "bridge" && argv[2] == "--module"
   return build_function(argv[1]) if argv.size == 2 && argv[0] == "build"
-  return gate_function(argv[1]) if argv.size == 2 && argv[0] == "gate"
+  return gate_function(argv[1], argv[3]) if argv.size == 4 && argv[0] == "gate" && argv[2] == "--seal"
   return replay_function(argv[1], argv[3]) if argv.size == 4 && argv[0] == "replay" && argv[2] == "--worker"
   return replay_function(argv[1], argv[3], argv[5]) if argv.size == 6 && argv[0] == "replay" && argv[2] == "--worker" && argv[4] == "--case"
   split = argv.index("--")

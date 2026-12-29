@@ -109,8 +109,11 @@ iyi-anything replay normalize --worker iyi/normalize/normalize --case normalize-
 Run the current completion checks for a migrated function:
 
 ```bash
-iyi-anything gate normalize
+iyi-anything gate normalize --seal <code>
 ```
+
+`record` prints a seal. Keep it outside the project and do not give it to the agent that writes the
+code: a recording that was edited and fingerprinted again no longer matches it.
 
 The gate verifies that the original Python source and recorded cases have not changed, checks
 the Iyi source, runs `iyi vet`, `iyi fmt --check`, and the project Iyi tests, then builds the

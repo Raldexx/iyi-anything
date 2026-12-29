@@ -308,3 +308,26 @@ def test_hidden_step_passes_and_says_so_when_nothing_new_can_be_asked(tmp_path):
 
     assert result.returncode == 0
     assert "no new inputs to ask" in result.stdout
+
+
+def test_seal_catches_a_rewritten_recording(tmp_path, monkeypatch, capsys):
+    fingerprint = load_module("fingerprint_adapter_seal", ROOT / "src/adapter/python/fingerprint.py")
+    source, cases, metadata, unit = (tmp_path / name for name in ("m.py", "cases.jsonl", "meta.json", "unit.json"))
+    source.write_text("def f(x):\n    return x\n", encoding="utf-8")
+    cases.write_text("original\n", encoding="utf-8")
+    unit.write_text(json.dumps({"module": str(source)}), encoding="utf-8")
+
+    def call(*args):
+        monkeypatch.setattr(sys, "argv", ["fingerprint.py", *map(str, args)])
+        return fingerprint.main()
+
+    assert call("write", source, cases, metadata) == 0
+    seal = capsys.readouterr().out.split("seal: ")[1].split()[0]
+    assert call("verify-unit", unit, cases, metadata, seal) == 0
+
+    # A cheater changes an answer and writes matching fingerprints again.
+    cases.write_text("forged\n", encoding="utf-8")
+    assert call("write", source, cases, metadata) == 0
+    assert call("verify-unit", unit, cases, metadata) == 0
+    assert call("verify-unit", unit, cases, metadata, seal) == 1
+    assert "seal does not match" in capsys.readouterr().err

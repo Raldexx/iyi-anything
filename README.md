@@ -124,6 +124,9 @@ Run `disable` before `record` or `gate`, because an enabled file counts as chang
 Limits: paths in the block are absolute, so it works on this machine only. Shadow mode runs both
 versions one after the other, which is slower. A tuple result comes back as a list.
 
+`bench` times the original and the iyi worker on the recorded inputs and says which is slower. The
+iyi time includes starting a worker process for every call, so small functions are much slower.
+
 `record` prints a seal. Keep it outside the project and do not give it to the agent that writes the
 code: a recording that was edited and fingerprinted again no longer matches it.
 

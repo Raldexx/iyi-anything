@@ -25,6 +25,7 @@ USAGE = "Usage:
   iyi-anything enable <function> --seal <code> [--shadow]
   iyi-anything status <function>
   iyi-anything disable <function>
+  iyi-anything bench <function>
   iyi-anything record <cases.jsonl> [--timeout SECONDS] -- <original program>
   iyi-anything replay [--timeout SECONDS] -- <new program>
 exit codes: 0 passed, 1 differences found, 2 tool error"
@@ -349,6 +350,17 @@ def enable_function(name : String, seal : String, mode : String) : Int32
   switch_command(["enable", name, mode])
 end
 
+def bench_function(name : String) : Int32
+  py = ENV.fetch("PYTHON", "python3")
+  status = Process.run(py, [ROOT + "/src/adapter/python/bench.py", name])
+  if status.is_a?(ProcessResult)
+    print status.stdout
+    STDERR.print status.stderr
+    return status.exit_code
+  end
+  fail("could not run '#{py}'")
+end
+
 def selftest : Int32
   py = ENV.fetch("PYTHON", "python3")
   tool = ROOT + "/iyi-anything"
@@ -365,6 +377,7 @@ end
 
 def main(argv : Array(String)) : Int32
   return selftest if argv.size == 1 && argv[0] == "selftest"
+  return bench_function(argv[1]) if argv.size == 2 && argv[0] == "bench"
   return switch_command(argv) if argv.size == 2 && (argv[0] == "disable" || argv[0] == "status")
   if argv.size >= 4 && argv[0] == "enable" && argv[2] == "--seal"
     return enable_function(argv[1], argv[3], "on") if argv.size == 4

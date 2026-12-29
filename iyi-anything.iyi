@@ -32,7 +32,7 @@ exit codes: 0 passed, 1 differences found, 2 tool error"
 
 FOLDER = ".iyi-anything"
 RECORD = ".iyi-anything/recorded.jsonl"
-ROOT = __DIR__
+ROOT   = __DIR__
 SAMPLE = "{\"name\":\"ornek\",\"args\":[\"merhaba\"],\"stdin\":\"\",\"env\":{}}\n"
 
 def fail(message : String) : NoReturn
@@ -232,7 +232,7 @@ def gate_function(name : String, seal : String) : Int32
     {"type check", ["check", "-f", "json", source]},
     {"static analysis", ["vet", source]},
     {"format", ["fmt", "--check", source]},
-    {"iyi tests", ["test"]}
+    {"iyi tests", ["test"]},
   ]
   steps.each do |step|
     code = gate_step(step[0], compiler, step[1])

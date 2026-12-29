@@ -1,9 +1,14 @@
 """Turn a verified migration on and off by editing the original module reversibly."""
 import ast
+import contextlib
 import hashlib
+import io
 import json
+import runpy
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 BLOCK = """# >>> iyi-anything: {name} is {mode} (remove with: iyi-anything disable {name}) >>>
 try:
@@ -25,6 +30,31 @@ def check_supported(cases):
         expected = json.loads(line)["expected"] if line.strip() else {}
         if expected.get("modified_args") is not None or expected.get("modified_kwargs") is not None:
             raise ValueError("the function changes its arguments; the wrapper cannot copy that back yet")
+
+
+def contains_tuple(value):
+    if isinstance(value, tuple):
+        return True
+    items = value.values() if isinstance(value, dict) else value if isinstance(value, list) else ()
+    return any(map(contains_tuple, items))
+
+
+def check_tuples(module, name, cases):
+    """The wrapper turns tuples into lists, so ask the original on the recorded inputs."""
+    from record import decode
+    sys.path.insert(0, str(Path(module).parent))
+    function = runpy.run_path(str(module))[name]
+    for line in Path(cases).read_text(encoding="utf-8").splitlines():
+        entry = json.loads(line)["input"] if line.strip() else None
+        if entry is None:
+            continue
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                result = function(*decode(entry.get("args", [])), **decode(entry.get("kwargs", {})))
+        except Exception:
+            continue  # raising inputs return nothing
+        if contains_tuple(result):
+            raise ValueError("the function returns a tuple; the wrapper would turn it into a list")
 
 
 def enable(module, name, wrapper, state, mode):
@@ -91,8 +121,9 @@ def main():
             check_supported(state / "cases.jsonl")
             module = json.loads((unit / "unit.json").read_text(encoding="utf-8"))["module"]
             wrapper = unit / f"{name}_wrapper.py"
-            if "class WorkerFailed" not in wrapper.read_text(encoding="utf-8"):
+            if "def _exchange" not in wrapper.read_text(encoding="utf-8"):
                 raise ValueError(f"{wrapper} is from an older version; delete iyi/{name} and run bridge again")
+            check_tuples(module, name, state / "cases.jsonl")
             enable(module, name, wrapper, state, mode)
             print(f"{name}: enabled ({mode})")
         elif command == "disable":

@@ -44,6 +44,11 @@ def decode(value):
     return value
 
 
+def exact(value):
+    """JSON text keeps True, 1, 1.0 and -0.0 apart; Python's == does not."""
+    return json.dumps(value, sort_keys=True)
+
+
 def invoke(function, entry):
     args, kwargs = decode(copy.deepcopy(entry.get("args", []))), decode(copy.deepcopy(entry.get("kwargs", {})))
     before_args, before_kwargs = copy.deepcopy(args), copy.deepcopy(kwargs)
@@ -57,8 +62,8 @@ def invoke(function, entry):
     # Encoded outside the try: an unsupported result is a tool error, not the function's error.
     recorded = {"return": encode(result), "error": failure}
     recorded["stdout"] = output.getvalue()
-    recorded["modified_args"] = encode(args) if args != before_args else None
-    recorded["modified_kwargs"] = encode(kwargs) if kwargs != before_kwargs else None
+    recorded["modified_args"] = encode(args) if exact(encode(args)) != exact(encode(before_args)) else None
+    recorded["modified_kwargs"] = encode(kwargs) if exact(encode(kwargs)) != exact(encode(before_kwargs)) else None
     return recorded
 
 
@@ -128,25 +133,18 @@ def perturb(value):
     if isinstance(value, bytes):
         return value + secrets.token_bytes(2)
     if isinstance(value, list):
-        if not value:
-            return ["iyi_hidden_" + secrets.token_hex(4)]
-        index = secrets.randbelow(len(value))
-        changed = perturb(value[index])
-        if changed is None:
-            return value + ["iyi_hidden_" + secrets.token_hex(4)]
-        result = list(value)
-        result[index] = changed
-        return result
+        # An empty or all-None container says nothing about its element type, so it is not varied.
+        for index in secrets.SystemRandom().sample(range(len(value)), len(value)):
+            changed = perturb(value[index])
+            if changed is not None:
+                return value[:index] + [changed] + value[index + 1:]
+        return None
     if isinstance(value, dict):
-        if not value:
-            return {"iyi_hidden_" + secrets.token_hex(4): 1}
-        key = secrets.choice(list(value))
-        changed = perturb(value[key])
-        if changed is None:
-            return {**value, "iyi_hidden_" + secrets.token_hex(4): 1}
-        result = dict(value)
-        result[key] = changed
-        return result
+        for key in secrets.SystemRandom().sample(list(value), len(value)):
+            changed = perturb(value[key])
+            if changed is not None:
+                return {**value, key: changed}
+        return None
     return None
 
 
@@ -303,7 +301,7 @@ def main():
         for index, entry in enumerate(inputs, 1):
             first, second = invoke(function, entry), invoke(function, entry)
             print(json.dumps({"name": f"{name}-{index}", "input": encode(entry), "expected": first,
-                              "unstable": first != second}, separators=(",", ":")))
+                              "unstable": exact(first) != exact(second)}, separators=(",", ":")))
     except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError) as error:
         print(f"record: {error}", file=sys.stderr)
         return 2

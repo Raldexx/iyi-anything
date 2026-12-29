@@ -122,10 +122,13 @@ and the fallback is counted. `status` shows the counts. `disable` restores the f
 Run `disable` before `record` or `gate`, because an enabled file counts as changed source.
 
 Limits: paths in the block are absolute, so it works on this machine only. Shadow mode runs both
-versions one after the other, which is slower. A tuple result comes back as a list.
+versions one after the other, which is slower. A call that passes arguments differently from every recorded one (by name instead of position)
+is not tested by the gate, so record those forms too. Functions that change their arguments or return tuples on a recorded input are refused.
 
 `bench` times the original and the iyi worker on the recorded inputs and says which is slower. The
-iyi time includes starting a worker process for every call, so small functions are much slower.
+wrapper keeps one worker running and reuses it; talking to it still costs time, so very small
+functions stay slower than plain Python. On Windows, stop the application before rebuilding the
+worker, because a running `.exe` cannot be replaced.
 
 `record` prints a seal. Keep it outside the project and do not give it to the agent that writes the
 code: a recording that was edited and fingerprinted again no longer matches it.

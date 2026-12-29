@@ -63,7 +63,7 @@ def main():
         print(f"bench: {error}", file=sys.stderr)
         return 1
     print(f"original: {before * 1000:.4f} ms per call")
-    print(f"iyi:      {after * 1000:.4f} ms per call (includes starting the worker)")
+    print(f"iyi:      {after * 1000:.4f} ms per call (includes talking to the worker process)")
     print(verdict(before, after))
     return 0
 

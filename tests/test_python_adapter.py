@@ -63,45 +63,24 @@ def test_wrapper_round_trips_tagged_values_and_rejects_unsupported(tmp_path):
             raise AssertionError("unsupported value was accepted")
 
 
-def test_wrapper_reads_marked_protocol_and_recreates_remote_error(tmp_path, monkeypatch, capsys):
+def test_wrapper_reads_the_answer_and_recreates_remote_error(tmp_path, monkeypatch, capsys):
     wrapper, _ = load_wrapper(tmp_path)
     capsys.readouterr()
-    result = SimpleNamespace(returncode=0, stdout="visible\n",
-                             stderr='warning\nIYI_JSON:{"return":42,"error":null}\n')
-    monkeypatch.setattr(wrapper.subprocess, "run", lambda *args, **kwargs: result)
+    monkeypatch.setattr(wrapper, "_exchange", lambda request: ("visible\n", '{"return":42,"error":null}'))
     assert wrapper.double(21) == 42
     assert capsys.readouterr().out == "visible\n"
 
-    result.stderr = 'IYI_JSON:{"return":null,"error":{"type":"ValueError","message":"bad"}}\n'
-    try:
+    answer = '{"return":null,"error":{"type":"ValueError","message":"bad"}}'
+    monkeypatch.setattr(wrapper, "_exchange", lambda request: ("", answer))
+    with pytest.raises(ValueError, match="bad"):
         wrapper.double(-1)
-    except ValueError as error:
-        assert str(error) == "bad"
-    else:
-        raise AssertionError("remote ValueError was not recreated")
 
 
-def test_wrapper_rejects_bad_protocol_and_times_out(tmp_path, monkeypatch):
+def test_wrapper_rejects_bad_protocol(tmp_path, monkeypatch):
     wrapper, _ = load_wrapper(tmp_path)
-    result = SimpleNamespace(returncode=0, stdout="", stderr="IYI_JSON:not-json\n")
-    monkeypatch.setattr(wrapper.subprocess, "run", lambda *args, **kwargs: result)
-    try:
+    monkeypatch.setattr(wrapper, "_exchange", lambda request: ("", "not-json"))
+    with pytest.raises(wrapper.WorkerFailed, match="invalid protocol JSON"):
         wrapper.double(1)
-    except RuntimeError as error:
-        assert "invalid protocol JSON" in str(error)
-    else:
-        raise AssertionError("invalid protocol JSON was accepted")
-
-    def timeout(*args, **kwargs):
-        raise subprocess.TimeoutExpired(args[0], kwargs["timeout"])
-
-    monkeypatch.setattr(wrapper.subprocess, "run", timeout)
-    try:
-        wrapper.double(1)
-    except TimeoutError as error:
-        assert "timed out" in str(error)
-    else:
-        raise AssertionError("worker timeout was not surfaced")
 
 
 def test_replay_uses_marked_protocol_and_reports_timeout(tmp_path, monkeypatch, capsys):
@@ -231,10 +210,7 @@ def test_wrapper_reports_exceptions_that_need_several_arguments(tmp_path, monkey
     wrapper = load_module("generated_wrapper", out / "f_wrapper.py")
     response = {"error": {"type": "UnicodeDecodeError", "message": "bad byte"}}
 
-    def run(*args, **kwargs):
-        return subprocess.CompletedProcess(args, 0, "", "IYI_JSON:" + json.dumps(response))
-
-    monkeypatch.setattr(wrapper.subprocess, "run", run)
+    monkeypatch.setattr(wrapper, "_exchange", lambda request: ("", json.dumps(response)))
     with pytest.raises(wrapper.IyiRemoteError, match="bad byte") as caught:
         wrapper.f(1)
     assert caught.value.remote_type == "UnicodeDecodeError"
@@ -340,3 +316,12 @@ def test_selftest_counts_a_trap_only_when_it_fails_for_the_right_reason():
     assert not selftest.verdict("cheat detection", 0, "gate passed: twice")
     assert not selftest.verdict("cheat detection", 1, "gate failed: format (exit 1)")
     assert not selftest.verdict(None, 1, "gate failed: iyi tests (exit 1)")
+
+
+def test_hidden_inputs_do_not_invent_element_types():
+    record = load_module("record_adapter_elements", ROOT / "src/adapter/python/record.py")
+    assert record.perturb([]) is None
+    assert record.perturb({}) is None
+    assert record.perturb([None]) is None
+    hidden = record.hidden_inputs(recorded({"args": [[]]}, {"args": [[1.5, 2.5]]}), 20)
+    assert all(isinstance(item, float) for entry in hidden for item in entry["args"][0])

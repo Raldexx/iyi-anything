@@ -69,113 +69,14 @@ def safe_answer(line : String) : String
 end
 
 while line = STDIN.read_line
-  STDERR.puts "IYI_JSON:" + safe_answer(line)
+  reply = safe_answer(line)
+  STDOUT.flush
+  STDERR.puts "IYI_JSON:" + reply
   STDERR.flush
 end
 ''', encoding="utf-8")
-        wrapper = f'''"""Generated wrapper for {function_name}; pass the compiled iyi worker path."""
-import base64
-import builtins
-import json
-import math
-from pathlib import Path
-import subprocess
-import sys
-
-WORKER = str(Path(__file__).resolve().with_name("{function_name}"))
-WORKER_TIMEOUT = 10
-
-class WorkerFailed(RuntimeError):
-    """The worker could not give an answer (crash, timeout, panic), unlike an error of the function."""
-
-class WorkerTimeout(WorkerFailed, TimeoutError):
-    pass
-
-class IyiRemoteError(Exception):
-    def __init__(self, remote_type, message):
-        super().__init__(message)
-        self.remote_type = remote_type
-
-def _encode(value):
-    if value is None or isinstance(value, (str, bool)):
-        return value
-    if isinstance(value, int) and not -(2**63) <= value < 2**63:
-        return {{"$int": str(value)}}
-    if isinstance(value, float) and not math.isfinite(value):
-        return {{"$float": "NaN" if math.isnan(value) else ("Infinity" if value > 0 else "-Infinity")}}
-    if isinstance(value, bytes):
-        return {{"$bytes": base64.b64encode(value).decode("ascii")}}
-    if isinstance(value, (list, tuple)):
-        return [_encode(item) for item in value]
-    if isinstance(value, dict):
-        if not all(isinstance(key, str) for key in value):
-            raise TypeError("dictionary keys must be strings")
-        return {{key: _encode(item) for key, item in value.items()}}
-    if isinstance(value, int) or isinstance(value, float):
-        return value
-    raise TypeError(f"unsupported value: {{type(value).__name__}}")
-
-def _decode(value):
-    if isinstance(value, list):
-        return [_decode(item) for item in value]
-    if isinstance(value, dict):
-        if set(value) == {{"$bytes"}}:
-            return base64.b64decode(value["$bytes"], validate=True)
-        if set(value) == {{"$int"}}:
-            return int(value["$int"])
-        if set(value) == {{"$float"}}:
-            return {{"NaN": float("nan"), "Infinity": float("inf"), "-Infinity": float("-inf")}}[value["$float"]]
-        return {{key: _decode(item) for key, item in value.items()}}
-    return value
-
-def {function_name}(*args, **kwargs):
-    try:
-        request = {{"args": _encode(args), "kwargs": _encode(kwargs)}}
-    except TypeError as error:
-        raise WorkerFailed(str(error)) from error
-    try:
-        result = subprocess.run([WORKER], input=json.dumps(request, ensure_ascii=True) + "\\n",
-                                capture_output=True, text=True, encoding="utf-8", errors="replace",
-                                check=False, timeout=WORKER_TIMEOUT)
-    except subprocess.TimeoutExpired as error:
-        raise WorkerTimeout(f"iyi worker timed out after {{WORKER_TIMEOUT}} seconds") from error
-    except OSError as error:
-        raise WorkerFailed(f"could not start the iyi worker: {{error}}") from error
-    if result.returncode:
-        raise WorkerFailed(result.stderr or f"iyi worker exited {{result.returncode}}")
-    if result.stdout:
-        sys.stdout.write(result.stdout)
-    protocol = [line for line in result.stderr.splitlines() if line.startswith("IYI_JSON:")]
-    if not protocol:
-        raise WorkerFailed("iyi worker returned no protocol response")
-    try:
-        response = json.loads(protocol[-1][len("IYI_JSON:"):])
-    except json.JSONDecodeError as error:
-        raise WorkerFailed("iyi worker returned invalid protocol JSON") from error
-    if not isinstance(response, dict):
-        raise WorkerFailed("iyi worker returned a non-object protocol response")
-    if response.get("error"):
-        remote = response["error"]
-        if isinstance(remote, dict):
-            remote_type = remote.get("type", "IyiRemoteError")
-            message = remote.get("message", "iyi worker failed")
-        else:
-            remote_type, message = "IyiRemoteError", str(remote)
-        if remote_type == "Panicked":
-            raise WorkerFailed(f"iyi worker panicked: {{message}}")
-        error_class = getattr(builtins, remote_type, None)
-        if isinstance(error_class, type) and issubclass(error_class, Exception):
-            try:
-                rebuilt = error_class(message)
-            except TypeError:  # e.g. UnicodeDecodeError needs five arguments
-                rebuilt = None
-            if rebuilt is not None:
-                raise rebuilt
-        raise IyiRemoteError(remote_type, message)
-    if "return" not in response:
-        raise WorkerFailed("iyi worker protocol response has no return value")
-    return _decode(response["return"])
-'''
+        template = Path(__file__).with_name("wrapper_template.py").read_text(encoding="utf-8")
+        wrapper = template.replace("__NAME__", function_name)
         (out / f"{function_name}_wrapper.py").write_text(wrapper, encoding="utf-8")
         (out / "unit.json").write_text(json.dumps({"function": function_name, "module": str(Path(module_path).resolve()),
                                                        "parameters": names, "wrapper": f"{function_name}_wrapper.py",

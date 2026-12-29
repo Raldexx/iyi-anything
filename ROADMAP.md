@@ -31,6 +31,7 @@ The following are deliberately **out of scope for 1.0**:
 | 0.3 | Complete. Five functions recorded from itsdangerous; manual, edge-case, and pytest-derived inputs work. |
 | 0.4 | Complete. A Python function was recorded, bridged, implemented in iyi, built, replayed, and called through its Python wrapper. |
 | 0.5 | Done. `selftest` passed 8/8 on Linux and Windows. See the known limits under 0.5. |
+| 0.6 | Done. `enable`, `disable`, shadow mode, fallback and `bench` work. Starting a worker for every call makes small functions much slower. |
 
 ## Experiments Before Starting
 

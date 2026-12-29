@@ -30,7 +30,7 @@ The following are deliberately **out of scope for 1.0**:
 | 0.2 | Complete. Worker, hard-value, and Windows experiments have written results and decisions. |
 | 0.3 | Complete. Five functions recorded from itsdangerous; manual, edge-case, and pytest-derived inputs work. |
 | 0.4 | Complete. A Python function was recorded, bridged, implemented in iyi, built, replayed, and called through its Python wrapper. |
-| 0.5 | In progress. `gate <function>` checks source and case integrity, Iyi quality, project tests, build, recorded cases, and 20 private randomized cases. Broader tamper resistance remains. |
+| 0.5 | Done. `selftest` passed 8/8 on Linux and Windows. See the known limits under 0.5. |
 
 ## Experiments Before Starting
 
@@ -158,6 +158,13 @@ The three riskiest areas will be tested before the codebase grows.
 - `selftest`: Deliberately incorrect components are prepared, and the gate must reject all of them.
 
 **Complete when:** Every trap in `selftest` is caught, and the correct component passes.
+
+**Known limits:** the gate is not a sandbox.
+
+- An agent with full access to the machine can change the tool itself.
+- Running `record` again produces a new seal; the user has to notice that and not accept it blindly.
+- Cheat detection is a text check of the migrated source.
+- Hidden inputs are variations of recorded inputs, so behavior far from them is not tested.
 
 ### **0.6: Enable, Roll Back, and Shadow Mode**
 

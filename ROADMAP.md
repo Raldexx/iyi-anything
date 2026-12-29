@@ -26,12 +26,12 @@ The following are deliberately **out of scope for 1.0**:
 
 | Version | Status |
 |---|---|
-| 0.1 | Tests passed on Linux and Windows. The example run is still pending on Windows. |
+| 0.1 | Done. Tests and the example run passed on Linux and Windows (2/3, the known `upcase` limit). |
 | 0.2 | Complete. Worker, hard-value, and Windows experiments have written results and decisions. |
 | 0.3 | Complete. Five functions recorded from itsdangerous; manual, edge-case, and pytest-derived inputs work. |
 | 0.4 | Complete. A Python function was recorded, bridged, implemented in iyi, built, replayed, and called through its Python wrapper. |
 | 0.5 | Done. `selftest` passed 8/8 on Linux and Windows. See the known limits under 0.5. |
-| 0.6 | Done. `enable`, `disable`, shadow mode, fallback and `bench` work. Starting a worker for every call makes small functions much slower. |
+| 0.6 | Done. `enable`, `disable`, shadow mode, fallback and `bench` work. One worker process is reused; small functions are still slower than plain Python. |
 
 ## Experiments Before Starting
 

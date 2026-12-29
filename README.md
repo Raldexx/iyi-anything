@@ -115,6 +115,15 @@ iyi-anything gate normalize --seal <code>
 `iyi-anything selftest` plants wrong migrations in a temporary folder and checks that the gate refuses
 each one for the right reason.
 
+`enable` runs the gate and, only if it passes, adds a small marked block after the function in the
+original module. With `--shadow` both versions run, you get the original result and differences are
+logged. Without it the iyi worker answers, and if the worker crashes or times out the original runs
+and the fallback is counted. `status` shows the counts. `disable` restores the file byte for byte.
+Run `disable` before `record` or `gate`, because an enabled file counts as changed source.
+
+Limits: paths in the block are absolute, so it works on this machine only. Shadow mode runs both
+versions one after the other, which is slower. A tuple result comes back as a list.
+
 `record` prints a seal. Keep it outside the project and do not give it to the agent that writes the
 code: a recording that was edited and fingerprinted again no longer matches it.
 

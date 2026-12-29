@@ -85,6 +85,12 @@ import sys
 WORKER = str(Path(__file__).resolve().with_name("{function_name}"))
 WORKER_TIMEOUT = 10
 
+class WorkerFailed(RuntimeError):
+    """The worker could not give an answer (crash, timeout, panic), unlike an error of the function."""
+
+class WorkerTimeout(WorkerFailed, TimeoutError):
+    pass
+
 class IyiRemoteError(Exception):
     def __init__(self, remote_type, message):
         super().__init__(message)
@@ -123,26 +129,31 @@ def _decode(value):
     return value
 
 def {function_name}(*args, **kwargs):
-    request = {{"args": _encode(args), "kwargs": _encode(kwargs)}}
+    try:
+        request = {{"args": _encode(args), "kwargs": _encode(kwargs)}}
+    except TypeError as error:
+        raise WorkerFailed(str(error)) from error
     try:
         result = subprocess.run([WORKER], input=json.dumps(request, ensure_ascii=True) + "\\n",
                                 capture_output=True, text=True, encoding="utf-8", errors="replace",
                                 check=False, timeout=WORKER_TIMEOUT)
     except subprocess.TimeoutExpired as error:
-        raise TimeoutError(f"iyi worker timed out after {{WORKER_TIMEOUT}} seconds") from error
+        raise WorkerTimeout(f"iyi worker timed out after {{WORKER_TIMEOUT}} seconds") from error
+    except OSError as error:
+        raise WorkerFailed(f"could not start the iyi worker: {{error}}") from error
     if result.returncode:
-        raise RuntimeError(result.stderr or f"iyi worker exited {{result.returncode}}")
+        raise WorkerFailed(result.stderr or f"iyi worker exited {{result.returncode}}")
     if result.stdout:
         sys.stdout.write(result.stdout)
     protocol = [line for line in result.stderr.splitlines() if line.startswith("IYI_JSON:")]
     if not protocol:
-        raise RuntimeError("iyi worker returned no protocol response")
+        raise WorkerFailed("iyi worker returned no protocol response")
     try:
         response = json.loads(protocol[-1][len("IYI_JSON:"):])
     except json.JSONDecodeError as error:
-        raise RuntimeError("iyi worker returned invalid protocol JSON") from error
+        raise WorkerFailed("iyi worker returned invalid protocol JSON") from error
     if not isinstance(response, dict):
-        raise RuntimeError("iyi worker returned a non-object protocol response")
+        raise WorkerFailed("iyi worker returned a non-object protocol response")
     if response.get("error"):
         remote = response["error"]
         if isinstance(remote, dict):
@@ -150,6 +161,8 @@ def {function_name}(*args, **kwargs):
             message = remote.get("message", "iyi worker failed")
         else:
             remote_type, message = "IyiRemoteError", str(remote)
+        if remote_type == "Panicked":
+            raise WorkerFailed(f"iyi worker panicked: {{message}}")
         error_class = getattr(builtins, remote_type, None)
         if isinstance(error_class, type) and issubclass(error_class, Exception):
             try:
@@ -160,7 +173,7 @@ def {function_name}(*args, **kwargs):
                 raise rebuilt
         raise IyiRemoteError(remote_type, message)
     if "return" not in response:
-        raise RuntimeError("iyi worker protocol response has no return value")
+        raise WorkerFailed("iyi worker protocol response has no return value")
     return _decode(response["return"])
 '''
         (out / f"{function_name}_wrapper.py").write_text(wrapper, encoding="utf-8")

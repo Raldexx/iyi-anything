@@ -21,6 +21,7 @@ USAGE = "Usage:
   iyi-anything replay <function> --worker <iyi-worker>
   iyi-anything replay <function> --worker <iyi-worker> --case <case-name>
   iyi-anything gate <function> --seal <code>
+  iyi-anything selftest
   iyi-anything record <cases.jsonl> [--timeout SECONDS] -- <original program>
   iyi-anything replay [--timeout SECONDS] -- <new program>
 exit codes: 0 passed, 1 differences found, 2 tool error"
@@ -327,7 +328,22 @@ def replay_cases(command : Array(String), ms : Int32) : Int32
   passed == compared && unstable == 0 && compared > 0 ? 0 : 1
 end
 
+def selftest : Int32
+  py = ENV.fetch("PYTHON", "python3")
+  tool = ROOT + "/iyi-anything"
+  tool += ".exe" if !File.exists?(tool)
+  fail("#{tool} not found; build iyi-anything first") unless File.exists?(tool)
+  status = Process.run(py, [ROOT + "/src/adapter/python/selftest.py", tool])
+  if status.is_a?(ProcessResult)
+    print status.stdout
+    STDERR.print status.stderr
+    return status.exit_code
+  end
+  fail("could not run selftest with '#{py}'")
+end
+
 def main(argv : Array(String)) : Int32
+  return selftest if argv.size == 1 && argv[0] == "selftest"
   return init if argv.size == 1 && argv[0] == "init"
   return analyze(argv[1]) if argv.size == 2 && argv[0] == "analyze"
   if argv.size == 6 && argv[0] == "record" && argv[2] == "--module" && argv[4] == "--inputs"

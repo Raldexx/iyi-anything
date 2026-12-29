@@ -331,3 +331,12 @@ def test_seal_catches_a_rewritten_recording(tmp_path, monkeypatch, capsys):
     assert call("verify-unit", unit, cases, metadata) == 0
     assert call("verify-unit", unit, cases, metadata, seal) == 1
     assert "seal does not match" in capsys.readouterr().err
+
+
+def test_selftest_counts_a_trap_only_when_it_fails_for_the_right_reason():
+    selftest = load_module("selftest_adapter", ROOT / "src/adapter/python/selftest.py")
+    assert selftest.verdict(None, 0, "gate passed: twice")
+    assert selftest.verdict("cheat detection", 1, "gate failed: cheat detection, line 3")
+    assert not selftest.verdict("cheat detection", 0, "gate passed: twice")
+    assert not selftest.verdict("cheat detection", 1, "gate failed: format (exit 1)")
+    assert not selftest.verdict(None, 1, "gate failed: iyi tests (exit 1)")

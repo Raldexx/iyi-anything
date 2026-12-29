@@ -112,6 +112,9 @@ Run the current completion checks for a migrated function:
 iyi-anything gate normalize --seal <code>
 ```
 
+`iyi-anything selftest` plants wrong migrations in a temporary folder and checks that the gate refuses
+each one for the right reason.
+
 `record` prints a seal. Keep it outside the project and do not give it to the agent that writes the
 code: a recording that was edited and fingerprinted again no longer matches it.
 

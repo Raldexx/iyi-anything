@@ -148,7 +148,7 @@ end
 def require_python_unit(name : String) : Nil
   unit = "iyi/#{name}/unit.json"
   return unless File.exists?(unit) && File.read(unit).includes?("\"language\": \"javascript\"")
-  fail("#{name} is a JavaScript function; only record, bridge, build and replay support JavaScript so far")
+  fail("#{name} is a JavaScript function; enable and bench do not support JavaScript yet")
 end
 
 def resolve_worker(worker : String) : String
@@ -230,7 +230,6 @@ def verify_recording(py : String, name : String, cases : String, seal : String) 
 end
 
 def gate_function(name : String, seal : String) : Int32
-  require_python_unit(name)
   source = "iyi/#{name}/#{name}.iyi"
   worker = "iyi/#{name}/#{name}"
   cases = ".iyi-anything/units/#{name}/cases.jsonl"
@@ -369,6 +368,7 @@ end
 
 # Only a migration that passes the gate right now can be switched on.
 def enable_function(name : String, seal : String, mode : String) : Int32
+  require_python_unit(name)
   code = gate_function(name, seal)
   return code if code != 0
   switch_command(["enable", name, mode])

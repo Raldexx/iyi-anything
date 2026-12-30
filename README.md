@@ -127,10 +127,10 @@ is not tested by the gate, so record those forms too. Functions that change thei
 
 ## JavaScript and TypeScript (first part)
 
-`record`, `bridge`, `build` and `replay` accept `.js`, `.mjs`, `.cjs` and `.ts` modules (set `NODE`
+`record`, `bridge`, `build`, `replay` and `gate` accept `.js`, `.mjs`, `.cjs` and `.ts` modules (set `NODE`
 if `node` is not on PATH; TypeScript needs Node 23.6 or newer). Exported functions only, `--inputs`
 only. `async` results are awaited. `undefined` is passed to the worker as `{"$undefined": true}`,
-BigInt as `{"$int": "..."}`, and `2` and `2.0` are the same number. `gate`, `enable` and `bench` do
+BigInt as `{"$int": "..."}`, and `2` and `2.0` are the same number. `enable` and `bench` do
 not support JavaScript yet.
 
 `bench` times the original and the iyi worker on the recorded inputs and says which is slower. The

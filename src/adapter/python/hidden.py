@@ -2,8 +2,24 @@
 import contextlib
 import io
 import json
+import os
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
+
+
+def ask_javascript(module, function, inputs):
+    """Run the original JavaScript on the hidden inputs. Only inputs touch the disk, never answers."""
+    script = Path(__file__).resolve().parents[1] / "js" / "record.mjs"
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "inputs.json"
+        path.write_text(json.dumps([{"args": entry.get("args", [])} for entry in inputs]), encoding="utf-8")
+        result = subprocess.run([os.environ.get("NODE", "node"), str(script), module, function, str(path)],
+                                capture_output=True, text=True, encoding="utf-8")
+    if result.returncode != 0:
+        print(result.stderr, end="", file=sys.stderr)
+    return result.returncode, result.stdout.splitlines()
 
 
 def main():
@@ -21,7 +37,7 @@ def main():
     except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError) as error:
         print(f"hidden: {error}", file=sys.stderr)
         return 2
-    from record import all_inputs_recorded, main as record_main
+    from record import all_inputs_recorded, hidden_inputs, main as record_main
     from replay import run
     try:
         lines = Path(cases_path).read_text(encoding="utf-8").splitlines()
@@ -31,6 +47,14 @@ def main():
     except (OSError, ValueError, TypeError) as error:
         print(f"hidden: {error}", file=sys.stderr)
         return 2
+    if unit.get("language") == "javascript":
+        try:
+            recorded = [json.loads(line) for line in lines if line.strip()]
+            status, answers = ask_javascript(module, function, hidden_inputs(recorded, count))
+        except (OSError, ValueError) as error:
+            print(f"hidden: {error}", file=sys.stderr)
+            return 2
+        return status if status != 0 else run(worker, answers, private=True)
     sys.argv = ["record.py", module, function, "--hidden", cases_path, str(count)]
     # The cases stay in memory, so the worker has no answer file to read.
     generated = io.StringIO()

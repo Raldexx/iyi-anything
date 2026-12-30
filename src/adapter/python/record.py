@@ -155,7 +155,9 @@ def identity(entry):
 
 def recorded_inputs(recorded_cases):
     bases = [case.get("input") for case in recorded_cases if isinstance(case, dict)]
-    bases = [decode(copy.deepcopy(item)) for item in bases if isinstance(item, dict)]
+    # JavaScript inputs stay in JSON form: decoding would lose tags such as $int and $undefined.
+    raw = bool(recorded_cases) and recorded_cases[0].get("numbers") == "double"
+    bases = [copy.deepcopy(item) if raw else decode(copy.deepcopy(item)) for item in bases if isinstance(item, dict)]
     if not bases:
         raise ValueError("recording has no usable inputs for hidden cases")
     return bases
@@ -177,8 +179,25 @@ def all_inputs_recorded(recorded_cases):
     return True
 
 
+def perturb_tagged(value):
+    """Vary a value in its JSON form, so JavaScript tags such as $int and $undefined survive."""
+    if isinstance(value, dict) and len(value) == 1 and next(iter(value)).startswith("$"):
+        return {"$int": str(perturb(int(value["$int"])))} if "$int" in value else None
+    if isinstance(value, (list, dict)):
+        keys = range(len(value)) if isinstance(value, list) else list(value)
+        for key in secrets.SystemRandom().sample(keys, len(value)):
+            changed = perturb_tagged(value[key])
+            if changed is not None:
+                copied = value.copy()
+                copied[key] = changed
+                return copied
+        return None
+    return perturb(value)
+
+
 def hidden_inputs(recorded_cases, count):
     bases = recorded_inputs(recorded_cases)
+    vary = perturb_tagged if recorded_cases[0].get("numbers") == "double" else perturb
     generated, seen = [], {identity(base) for base in bases}
     for _ in range(count * 20):
         base = copy.deepcopy(secrets.choice(bases))
@@ -187,7 +206,7 @@ def hidden_inputs(recorded_cases, count):
         secrets.SystemRandom().shuffle(slots)
         for group, key in slots:
             values = base[group]
-            changed = perturb(values[key])
+            changed = vary(values[key])
             if changed is None:
                 continue
             values[key] = changed

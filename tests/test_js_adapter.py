@@ -67,3 +67,41 @@ def test_replay_treats_2_and_2_0_as_one_number_only_for_javascript(monkeypatch):
     assert replay.run("worker", [json.dumps({**case, "numbers": "double"})]) == 0
     case["expected"]["return"] = -0.0
     assert replay.run("worker", [json.dumps({**case, "numbers": "double"})]) == 1
+
+
+def load_record():
+    sys.path.insert(0, str(ROOT / "src/adapter/python"))
+    import record as python_record
+    return python_record
+
+
+def test_javascript_hidden_inputs_keep_their_tags():
+    cases = [{"numbers": "double", "input": {"args": [{"$int": "10"}, {"$undefined": True}, {"$float": "NaN"}, 1]}}]
+    for entry in load_record().hidden_inputs(cases, 20):
+        big, missing, nan, number = entry["args"]
+        assert set(big) == {"$int"} and missing == {"$undefined": True} and nan == {"$float": "NaN"}
+        assert isinstance(number, int)
+
+
+def test_hidden_step_asks_the_original_javascript(tmp_path):
+    module = tmp_path / "m.mjs"
+    module.write_text("export const f = (a) => a * 2\n", encoding="utf-8")
+    unit, cases = tmp_path / "unit.json", tmp_path / "cases.jsonl"
+    unit.write_text(json.dumps({"module": str(module), "function": "f", "language": "javascript"}), encoding="utf-8")
+    result, recorded = record(tmp_path, "m.mjs", module.read_text(encoding="utf-8"), [{"args": [1]}])
+    cases.write_text(result.stdout, encoding="utf-8")
+    worker = tmp_path / "worker.py"
+    worker.write_text("#!" + sys.executable + "\nimport json, sys\n"
+                      "for line in sys.stdin:\n"
+                      "    value = json.loads(line)['args'][0]\n"
+                      "    sys.stderr.write('IYI_JSON:' + json.dumps({'return': value * 2, 'error': None,\n"
+                      "        'modified_args': None, 'modified_kwargs': None}) + '\\n')\n", encoding="utf-8")
+    worker.chmod(0o755)
+    if sys.platform == "win32":
+        pytest.skip("a script cannot stand in for the worker executable on Windows")
+
+    done = subprocess.run([sys.executable, str(ROOT / "src/adapter/python/hidden.py"), str(unit), str(cases), "20",
+                           str(worker)], capture_output=True, text=True)
+
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert "20/20 passed" in done.stdout

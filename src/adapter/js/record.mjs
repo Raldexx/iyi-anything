@@ -1,5 +1,5 @@
 // Record direct calls to one exported JavaScript or TypeScript function from JSON inputs.
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -96,7 +96,9 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  process.stderr.write(`record: ${error.message}\n`);
-  process.exit(2);
-});
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  main().catch((error) => {
+    process.stderr.write(`record: ${error.message}\n`);
+    process.exit(2);
+  });
+}

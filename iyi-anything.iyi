@@ -148,7 +148,7 @@ end
 def require_python_unit(name : String) : Nil
   unit = "iyi/#{name}/unit.json"
   return unless File.exists?(unit) && File.read(unit).includes?("\"language\": \"javascript\"")
-  fail("#{name} is a JavaScript function; enable and bench do not support JavaScript yet")
+  fail("#{name} is a JavaScript function; bench does not support JavaScript yet")
 end
 
 def resolve_worker(worker : String) : String
@@ -368,7 +368,6 @@ end
 
 # Only a migration that passes the gate right now can be switched on.
 def enable_function(name : String, seal : String, mode : String) : Int32
-  require_python_unit(name)
   code = gate_function(name, seal)
   return code if code != 0
   switch_command(["enable", name, mode])

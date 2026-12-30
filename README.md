@@ -130,8 +130,13 @@ is not tested by the gate, so record those forms too. Functions that change thei
 `record`, `bridge`, `build`, `replay` and `gate` accept `.js`, `.mjs`, `.cjs` and `.ts` modules (set `NODE`
 if `node` is not on PATH; TypeScript needs Node 23.6 or newer). Exported functions only, `--inputs`
 only. `async` results are awaited. `undefined` is passed to the worker as `{"$undefined": true}`,
-BigInt as `{"$int": "..."}`, and `2` and `2.0` are the same number. `enable` and `bench` do
-not support JavaScript yet.
+BigInt as `{"$int": "..."}`, and `2` and `2.0` are the same number. `bench` does not support JavaScript yet.
+
+`enable` works for top-level function declarations (`function name(...)`, not `const name = ...`).
+Callers do not change: a helper thread waits for the worker, so a synchronous function stays
+synchronous (the event loop is blocked for the length of one call). The block is added at the end of
+the module, so a reference taken earlier inside that module keeps the original. Functions that print
+are refused. After three failures in a row the worker is not tried again for 30 seconds.
 
 `bench` times the original and the iyi worker on the recorded inputs and says which is slower. The
 wrapper keeps one worker running and reuses it; talking to it still costs time, so very small

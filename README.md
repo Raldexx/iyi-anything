@@ -125,6 +125,14 @@ Limits: paths in the block are absolute, so it works on this machine only. Shado
 versions one after the other, which is slower. A call that passes arguments differently from every recorded one (by name instead of position)
 is not tested by the gate, so record those forms too. Functions that change their arguments or return tuples on a recorded input are refused.
 
+## JavaScript and TypeScript (first part)
+
+`record`, `bridge`, `build` and `replay` accept `.js`, `.mjs`, `.cjs` and `.ts` modules (set `NODE`
+if `node` is not on PATH; TypeScript needs Node 23.6 or newer). Exported functions only, `--inputs`
+only. `async` results are awaited. `undefined` is passed to the worker as `{"$undefined": true}`,
+BigInt as `{"$int": "..."}`, and `2` and `2.0` are the same number. `gate`, `enable` and `bench` do
+not support JavaScript yet.
+
 `bench` times the original and the iyi worker on the recorded inputs and says which is slower. The
 wrapper keeps one worker running and reuses it; talking to it still costs time, so very small
 functions stay slower than plain Python. On Windows, stop the application before rebuilding the

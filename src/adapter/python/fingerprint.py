@@ -46,7 +46,7 @@ def main():
             print("unsupported recording metadata version", file=sys.stderr)
             return 1
         if saved.get("source_sha256") != current["source_sha256"]:
-            print("recording is stale: original Python source changed", file=sys.stderr)
+            print("recording is stale: original source changed", file=sys.stderr)
             return 1
         if saved.get("cases_sha256") != current["cases_sha256"]:
             print("recording was modified: case file changed", file=sys.stderr)

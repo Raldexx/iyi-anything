@@ -84,10 +84,16 @@ def record_function(name : String, module_path : String, inputs : String, from_t
   mode = from_tests ? "--from-tests" : (edge_cases ? "--edge-cases" : inputs)
   args = [ROOT + "/src/adapter/python/record.py", module_path, name, mode]
   args += pytest_args if from_tests
-  result = Process.run(py, args)
+  program = py
+  if javascript?(module_path)
+    fail("JavaScript recording supports --inputs only for now") if from_tests || edge_cases
+    program = ENV.fetch("NODE", "node")
+    args = [ROOT + "/src/adapter/js/record.mjs", module_path, name, inputs]
+  end
+  result = Process.run(program, args)
   if result.is_a?(ProcessResult)
     STDERR.print result.stderr
-    fail("Python function recording failed") unless result.exit_code == 0
+    fail("function recording failed") unless result.exit_code == 0
     Dir.mkdir_p(".iyi-anything/units/#{name}")
     cases_path = ".iyi-anything/units/#{name}/cases.jsonl"
     metadata_path = ".iyi-anything/units/#{name}/recorded-from.json"
@@ -116,7 +122,13 @@ def bridge_function(name : String, module_path : String) : Int32
   fail("invalid function name") if name.empty? || name.includes?("/") || name.includes?("\\") || name == "." || name == ".."
   py = ENV.fetch("PYTHON", "python3")
   output = "iyi/#{name}"
-  result = Process.run(py, [ROOT + "/src/adapter/python/bridge.py", module_path, name, output])
+  program = py
+  script = ROOT + "/src/adapter/python/bridge.py"
+  if javascript?(module_path)
+    program = ENV.fetch("NODE", "node")
+    script = ROOT + "/src/adapter/js/bridge.mjs"
+  end
+  result = Process.run(program, [script, module_path, name, output])
   if result.is_a?(ProcessResult)
     print result.stdout
     STDERR.print result.stderr
@@ -126,6 +138,17 @@ def bridge_function(name : String, module_path : String) : Int32
     fail("could not run Python bridge generator '#{py}' (error #{result.code}); set PYTHON if needed")
   end
   fail("could not run Python bridge generator")
+end
+
+def javascript?(path : String) : Bool
+  [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"].any? { |ending| path.ends_with?(ending) }
+end
+
+# gate, enable and bench still need the Python adapter.
+def require_python_unit(name : String) : Nil
+  unit = "iyi/#{name}/unit.json"
+  return unless File.exists?(unit) && File.read(unit).includes?("\"language\": \"javascript\"")
+  fail("#{name} is a JavaScript function; only record, bridge, build and replay support JavaScript so far")
 end
 
 def resolve_worker(worker : String) : String
@@ -207,6 +230,7 @@ def verify_recording(py : String, name : String, cases : String, seal : String) 
 end
 
 def gate_function(name : String, seal : String) : Int32
+  require_python_unit(name)
   source = "iyi/#{name}/#{name}.iyi"
   worker = "iyi/#{name}/#{name}"
   cases = ".iyi-anything/units/#{name}/cases.jsonl"
@@ -351,6 +375,7 @@ def enable_function(name : String, seal : String, mode : String) : Int32
 end
 
 def bench_function(name : String) : Int32
+  require_python_unit(name)
   py = ENV.fetch("PYTHON", "python3")
   status = Process.run(py, [ROOT + "/src/adapter/python/bench.py", name])
   if status.is_a?(ProcessResult)

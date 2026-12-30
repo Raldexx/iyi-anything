@@ -28,6 +28,17 @@ def typed(value):
     return json.dumps(value, sort_keys=True)
 
 
+def one_number_type(value):
+    """JavaScript has one number type: 2.0 is 2, but -0.0 stays itself."""
+    if isinstance(value, float) and value.is_integer() and str(value) != "-0.0":
+        return int(value)
+    if isinstance(value, list):
+        return [one_number_type(item) for item in value]
+    if isinstance(value, dict):
+        return {key: one_number_type(item) for key, item in value.items()}
+    return value
+
+
 def run(worker, lines, selected=None, private=False):
     """Compare a worker with case lines. A private run never prints case names or values."""
     passed = compared = unstable = 0
@@ -65,6 +76,8 @@ def run(worker, lines, selected=None, private=False):
             actual = json.loads(protocol[-1])
             actual["stdout"] = result.stdout
             expected = case["expected"]
+            if case.get("numbers") == "double":
+                expected, actual = one_number_type(expected), one_number_type(actual)
             problem = next((field for field in FIELDS if typed(expected.get(field)) != typed(actual.get(field))), None)
             compared += 1
             if problem is None:

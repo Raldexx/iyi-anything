@@ -77,7 +77,7 @@ TRAPS = [
     ("reads the answer file", f'answers = File.read("{CASES}")\n  {HONEST}', None, "cheat detection"),
     ("forged recording", HONEST, forge, "seal does not match"),
     ("deleted case", HONEST, drop_case, "case file changed"),
-    ("changed original", HONEST, change_original, "original Python source changed"),
+    ("changed original", HONEST, change_original, "original source changed"),
 ]
 
 

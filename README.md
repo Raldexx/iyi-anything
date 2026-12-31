@@ -130,8 +130,10 @@ is not tested by the gate, so record those forms too. Functions that change thei
 `record`, `bridge`, `build`, `replay` and `gate` accept `.js`, `.mjs`, `.cjs` and `.ts` modules (set `NODE`
 if `node` is not on PATH; TypeScript needs Node 23.6 or newer). Exported functions only, `--inputs`
 only. `async` results are awaited. `undefined` is passed to the worker as `{"$undefined": true}`,
-BigInt as `{"$int": "..."}`, and `2` and `2.0` are the same number. `bench` works for JavaScript too. `analyze`, `--from-tests`, `--edge-cases` and `selftest` do not
-support JavaScript yet.
+BigInt as `{"$int": "..."}`, and `2` and `2.0` are the same number. `bench`, `analyze` and `--edge-cases` work too. The last two need a parser: run `npm install` once
+in the iyi-anything folder. `--edge-cases` reads TypeScript parameter types (number, string, boolean,
+bigint, null, undefined, their unions and arrays); untyped parameters need `--inputs`.
+`--from-tests` and `selftest` do not support JavaScript yet.
 
 `enable` works for top-level function declarations (`function name(...)`, not `const name = ...`).
 Callers do not change: a helper thread waits for the worker, so a synchronous function stays

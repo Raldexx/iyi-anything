@@ -1,0 +1,7 @@
+{
+  "name": "iyi-anything",
+  "private": true,
+  "dependencies": {
+    "acorn": "8.14.0"
+  }
+}

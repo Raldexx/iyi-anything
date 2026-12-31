@@ -63,10 +63,33 @@ def init : Int32
   0
 end
 
+def javascript?(path : String) : Bool
+  [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"].any? { |ending| path.ends_with?(ending) }
+end
+
+# Returns the path of a file with inputs built from the TypeScript types.
+def javascript_edge_cases(node : String, name : String, module_path : String) : String
+  result = Process.run(node, [ROOT + "/src/adapter/js/edges.mjs", module_path, name])
+  if result.is_a?(ProcessResult)
+    STDERR.print result.stderr
+    fail("could not build edge cases") if result.exit_code != 0
+    Dir.mkdir_p(".iyi-anything")
+    path = ".iyi-anything/edge-inputs.json"
+    File.write(path, result.stdout)
+    return path
+  end
+  fail("could not run '#{node}'")
+end
+
 def analyze(path : String) : Int32
   fail("#{path} not found") unless File.exists?(path)
   py = ENV.fetch("PYTHON", "python3")
-  result = Process.run(py, [ROOT + "/src/adapter/python/analyze.py", path])
+  script = ROOT + "/src/adapter/python/analyze.py"
+  if javascript?(path)
+    py = ENV.fetch("NODE", "node")
+    script = ROOT + "/src/adapter/js/analyze.mjs"
+  end
+  result = Process.run(py, [script, path])
   if result.is_a?(ProcessResult)
     print result.stdout
     STDERR.print result.stderr
@@ -86,9 +109,10 @@ def record_function(name : String, module_path : String, inputs : String, from_t
   args += pytest_args if from_tests
   program = py
   if javascript?(module_path)
-    fail("JavaScript recording supports --inputs only for now") if from_tests || edge_cases
+    fail("JavaScript recording does not support --from-tests yet") if from_tests
     program = ENV.fetch("NODE", "node")
-    args = [ROOT + "/src/adapter/js/record.mjs", module_path, name, inputs]
+    values = edge_cases ? javascript_edge_cases(program, name, module_path) : inputs
+    args = [ROOT + "/src/adapter/js/record.mjs", module_path, name, values]
   end
   result = Process.run(program, args)
   if result.is_a?(ProcessResult)
@@ -138,10 +162,6 @@ def bridge_function(name : String, module_path : String) : Int32
     fail("could not run Python bridge generator '#{py}' (error #{result.code}); set PYTHON if needed")
   end
   fail("could not run Python bridge generator")
-end
-
-def javascript?(path : String) : Bool
-  [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"].any? { |ending| path.ends_with?(ending) }
 end
 
 def resolve_worker(worker : String) : String

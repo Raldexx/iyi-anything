@@ -133,7 +133,16 @@ only. `async` results are awaited. `undefined` is passed to the worker as `{"$un
 BigInt as `{"$int": "..."}`, and `2` and `2.0` are the same number. `bench`, `analyze` and `--edge-cases` work too. The last two need a parser: run `npm install` once
 in the iyi-anything folder. `--edge-cases` reads TypeScript parameter types (number, string, boolean,
 bigint, null, undefined, their unions and arrays); untyped parameters need `--inputs`.
-`--from-tests` and `selftest` do not support JavaScript yet.
+`--from-tests` records the calls made while your tests run under `node` (Node 22.15 or newer):
+
+```bash
+iyi-anything record format --module index.js --from-tests -- node --test
+iyi-anything record format --module index.js --from-tests -- node node_modules/mocha/bin/mocha test/
+```
+
+It sees top-level function declarations only. Runners that load modules through their own
+transformer (Jest, Vitest) are not supported. `selftest` also runs its traps on JavaScript
+when Node is installed.
 
 `enable` works for top-level function declarations (`function name(...)`, not `const name = ...`).
 Callers do not change: a helper thread waits for the worker, so a synchronous function stays

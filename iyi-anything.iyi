@@ -16,6 +16,7 @@ USAGE = "Usage:
   iyi-anything record <function> --module <python-file> --inputs <json>
   iyi-anything record <function> --module <python-file> --edge-cases
   iyi-anything record <function> --module <python-file> --from-tests -- pytest [pytest arguments]
+  iyi-anything record <function> --module <js-file> --from-tests -- node --test
   iyi-anything bridge <function> --module <python-file>
   iyi-anything build <function>
   iyi-anything replay <function> --worker <iyi-worker>
@@ -109,10 +110,11 @@ def record_function(name : String, module_path : String, inputs : String, from_t
   args += pytest_args if from_tests
   program = py
   if javascript?(module_path)
-    fail("JavaScript recording does not support --from-tests yet") if from_tests
     program = ENV.fetch("NODE", "node")
     values = edge_cases ? javascript_edge_cases(program, name, module_path) : inputs
+    values = mode if from_tests
     args = [ROOT + "/src/adapter/js/record.mjs", module_path, name, values]
+    args += pytest_args if from_tests
   end
   result = Process.run(program, args)
   if result.is_a?(ProcessResult)
@@ -136,9 +138,9 @@ def record_function(name : String, module_path : String, inputs : String, from_t
     return 0
   end
   if result.is_a?(ProcessError)
-    fail("could not run Python recorder '#{py}' (error #{result.code}); set PYTHON if needed")
+    fail("could not run recorder '#{program}' (error #{result.code}); set PYTHON or NODE if needed")
   end
-  fail("could not run Python recorder")
+  fail("could not run recorder")
 end
 
 def bridge_function(name : String, module_path : String) : Int32
@@ -159,9 +161,9 @@ def bridge_function(name : String, module_path : String) : Int32
     return result.exit_code
   end
   if result.is_a?(ProcessError)
-    fail("could not run Python bridge generator '#{py}' (error #{result.code}); set PYTHON if needed")
+    fail("could not run bridge generator '#{program}' (error #{result.code}); set PYTHON or NODE if needed")
   end
-  fail("could not run Python bridge generator")
+  fail("could not run bridge generator")
 end
 
 def resolve_worker(worker : String) : String

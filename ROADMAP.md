@@ -32,6 +32,7 @@ The following are deliberately **out of scope for 1.0**:
 | 0.4 | Complete. A Python function was recorded, bridged, implemented in iyi, built, replayed, and called through its Python wrapper. |
 | 0.5 | Done. `selftest` passed 8/8 on Linux and Windows. See the known limits under 0.5. |
 | 0.6 | Done. `enable`, `disable`, shadow mode, fallback and `bench` work. One worker process is reused; small functions are still slower than plain Python. |
+| 0.7 | Done. `selftest` passed 16/16. `format` and `parse` from bytes (recorded from its tests), `clamp`, `inRange` and `capitalize` from es-toolkit. Limits: function declarations only; no Jest or Vitest; `analyze` treats every top-level `var` or `let` as global state. |
 
 ## Experiments Before Starting
 

@@ -1,6 +1,9 @@
 // Record direct calls to one exported JavaScript or TypeScript function from JSON inputs.
-import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import * as nodeModule from "node:module";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const NEGATIVE_ZERO = "__iyi_negative_zero__";
@@ -72,10 +75,43 @@ async function invoke(target, entry) {
   };
 }
 
+// Run the project's tests and collect the arguments the function was called with.
+function inputsFromTests(path, name, command) {
+  if (!nodeModule.registerHooks) throw new Unsupported("--from-tests needs Node 22.15 or newer");
+  if (command[0] !== "node") throw new Unsupported("JavaScript tests must be started with node, such as: -- node --test");
+  if (!/^[A-Za-z_$][\w$]*$/.test(name)) throw new Unsupported("function name must be a plain identifier");
+  const folder = mkdtempSync(join(tmpdir(), "iyi-anything-"));
+  const calls = join(folder, "calls.jsonl");
+  try {
+    writeFileSync(calls, "");
+    const preload = `--import=${new URL("./capture.mjs", import.meta.url).href}`;
+    const env = {
+      ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} ${preload}`.trim(),
+      IYI_TARGET: realpathSync.native(path), IYI_FUNCTION: name, IYI_CALLS: calls,
+    };
+    delete env.NODE_TEST_CONTEXT;  // set when this tool itself runs inside node --test
+    // Test output goes to stderr: stdout carries the recording.
+    const run = spawnSync(process.execPath, command.slice(1), { env, stdio: ["ignore", 2, 2] });
+    if (run.status !== 0 && run.status !== 1) throw new Unsupported(`the tests could not run (status ${run.status})`);
+    const lines = readFileSync(calls, "utf-8").split("\n").filter(Boolean);
+    const unique = [...new Set(lines.filter((line) => line !== "null"))];
+    const skipped = lines.filter((line) => line === "null").length;
+    if (skipped) process.stderr.write(`record: ${skipped} call(s) skipped, their arguments cannot be stored\n`);
+    if (unique.length === 0) {
+      const failed = run.status === 1 ? " (the test command exited with status 1, see its output)" : "";
+      throw new Unsupported(`${name} was never called with storable arguments by these tests${failed}`);
+    }
+    return unique.map((line) => JSON.parse(line));
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+}
+
 async function main() {
   const [path, name, raw] = process.argv.slice(2);
   if (raw === undefined) throw new Unsupported("usage: record.mjs <module> <function> <inputs-json or file>");
-  const inputs = JSON.parse(existsSync(raw) ? readFileSync(raw, "utf-8").replace(/^\uFEFF/, "") : raw);
+  const inputs = raw === "--from-tests" ? inputsFromTests(path, name, process.argv.slice(5))
+    : JSON.parse(existsSync(raw) ? readFileSync(raw, "utf-8").replace(/^\uFEFF/, "") : raw);
   if (!Array.isArray(inputs) || inputs.length === 0) throw new Unsupported("inputs must be a non-empty JSON array");
   if (inputs.some((entry) => entry.kwargs && Object.keys(entry.kwargs).length > 0)) {
     throw new Unsupported("JavaScript has no keyword arguments; use args only");
@@ -88,7 +124,7 @@ async function main() {
     const second = await invoke(target, entry);
     console.log(toJson({
       name: `${name}-${index + 1}`,
-      input: { args: entry.args ?? [], kwargs: {} },
+      input: { args: encode(decode(entry.args ?? [])), kwargs: {} },
       expected: first,
       unstable: toJson(first) !== toJson(second),
       numbers: "double",

@@ -3,8 +3,10 @@ import contextlib
 import copy
 import io
 import json
+import os
 import runpy
 import statistics
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -39,6 +41,20 @@ def verdict(original, migrated):
     return "about the same speed."
 
 
+def bench_javascript(unit, state, source, name):
+    worker = (unit / name).resolve()
+    if worker.with_name(name + ".exe").is_file():
+        worker = worker.with_name(name + ".exe")
+    script = Path(__file__).resolve().parents[1] / "js" / "bench.mjs"
+    result = subprocess.run([os.environ.get("NODE", "node"), str(script), str(source), name,
+                             str(state / "cases.jsonl"), json.dumps([str(worker)])],
+                            capture_output=True, text=True, encoding="utf-8")
+    if result.returncode != 0:
+        raise RuntimeError(result.stderr.strip())
+    times = json.loads(result.stdout)
+    return times["original"], times["iyi"]
+
+
 def main():
     if len(sys.argv) != 2:
         print("usage: bench.py <function>", file=sys.stderr)
@@ -48,17 +64,21 @@ def main():
     try:
         if (state / "enabled.json").exists():
             raise ValueError(f"{name} is enabled; run disable first, or the original cannot be measured")
-        source = Path(json.loads((unit / "unit.json").read_text(encoding="utf-8"))["module"])
+        saved = json.loads((unit / "unit.json").read_text(encoding="utf-8"))
+        source = Path(saved["module"])
         if not any((unit / worker).is_file() for worker in (name, name + ".exe")):
             raise ValueError("the worker is not built yet; run gate first")
-        sys.path.insert(0, str(source.parent))
-        original = runpy.run_path(str(source))[name]
-        wrapper = runpy.run_path(str(unit / f"{name}_wrapper.py"))
-        decode, failed = wrapper["_decode"], wrapper["WorkerFailed"]
-        cases = [json.loads(line) for line in (state / "cases.jsonl").read_text(encoding="utf-8").splitlines() if line]
-        inputs = [(decode(case["input"].get("args", [])), decode(case["input"].get("kwargs", {}))) for case in cases]
-        before = measure(original, inputs, ROUNDS, ())
-        after = measure(wrapper[name], inputs, ROUNDS, (failed,))
+        if saved.get("language") == "javascript":
+            before, after = bench_javascript(unit, state, source, name)
+        else:
+            sys.path.insert(0, str(source.parent))
+            original = runpy.run_path(str(source))[name]
+            wrapper = runpy.run_path(str(unit / f"{name}_wrapper.py"))
+            decode, failed = wrapper["_decode"], wrapper["WorkerFailed"]
+            cases = [json.loads(line) for line in (state / "cases.jsonl").read_text(encoding="utf-8").splitlines() if line]
+            inputs = [(decode(case["input"].get("args", [])), decode(case["input"].get("kwargs", {}))) for case in cases]
+            before = measure(original, inputs, ROUNDS, ())
+            after = measure(wrapper[name], inputs, ROUNDS, (failed,))
     except Exception as error:
         print(f"bench: {error}", file=sys.stderr)
         return 1

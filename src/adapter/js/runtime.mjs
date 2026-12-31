@@ -3,7 +3,7 @@ import { appendFileSync } from "node:fs";
 import { MessageChannel, Worker, receiveMessageOnPort } from "node:worker_threads";
 import { decode, encode, toJson } from "./record.mjs";
 
-class WorkerFailed extends Error {}
+export class WorkerFailed extends Error {}
 
 const PAUSE_MS = 30000;
 
@@ -77,18 +77,10 @@ function ownError({ type, message }) {
   return error;
 }
 
-export function switchFunction(original, { command, events, mode, timeout }) {
+// One call to the worker: its answer, the function's own error, or WorkerFailed.
+export function askWorker(command, timeout = 10000) {
   const exchange = connect(command, timeout);
-  const isAsync = original.constructor.name === "AsyncFunction";
-  let inOriginal = false;
-
-  function record(kind, detail) {
-    try {
-      appendFileSync(events, `${JSON.stringify({ kind, detail: String(detail).slice(0, 500) })}\n`);
-    } catch { /* logging must never break the application */ }
-  }
-
-  function ask(args) {
+  return (...args) => {
     let response;
     try {
       response = JSON.parse(exchange(toJson({ args: encode(args), kwargs: {} })));
@@ -98,7 +90,21 @@ export function switchFunction(original, { command, events, mode, timeout }) {
     if (response.error?.type === "Panicked") throw new WorkerFailed(response.error.message);
     if (response.error) throw ownError(response.error);
     return decode(response.return);
+  };
+}
+
+export function switchFunction(original, { command, events, mode, timeout }) {
+  const worker = askWorker(command, timeout);
+  const isAsync = original.constructor.name === "AsyncFunction";
+  let inOriginal = false;
+
+  function record(kind, detail) {
+    try {
+      appendFileSync(events, `${JSON.stringify({ kind, detail: String(detail).slice(0, 500) })}\n`);
+    } catch { /* logging must never break the application */ }
   }
+
+  const ask = (args) => worker(...args);
 
   function runOriginal(self, args) {
     const outer = inOriginal;

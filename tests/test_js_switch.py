@@ -127,3 +127,25 @@ def test_a_missing_worker_does_not_make_every_call_slow(tmp_path):
     script = "import { f } from './m.mjs'\nfor (let i = 0; i < 2000; i++) f(i)\nconsole.log(f('end'))\n"
     assert run(tmp_path, script)[0] == "js:end"
     assert len(kinds(state)) == 2001  # every fallback is still counted
+
+
+def bench(tmp_path, inputs):
+    module, fake, cases = tmp_path / "m.mjs", tmp_path / "fake.py", tmp_path / "cases.jsonl"
+    module.write_text(ESM, encoding="utf-8")
+    fake.write_text(FAKE, encoding="utf-8")
+    cases.write_text("".join(json.dumps({"input": {"args": [value]}}) + "\n" for value in inputs), encoding="utf-8")
+    command = json.dumps([sys.executable, str(fake)])
+    return subprocess.run(["node", str(ROOT / "src/adapter/js/bench.mjs"), str(module), "f", str(cases), command],
+                          capture_output=True, text=True, encoding="utf-8", timeout=30)
+
+
+def test_bench_times_both_sides(tmp_path):
+    result = bench(tmp_path, ["a", "b", "bad"])
+    assert result.returncode == 0, result.stderr
+    times = json.loads(result.stdout)
+    assert times["iyi"] > times["original"] > 0
+
+
+def test_bench_does_not_report_a_speed_for_a_failing_worker(tmp_path):
+    result = bench(tmp_path, ["panic"])
+    assert result.returncode == 1 and "boom" in result.stderr

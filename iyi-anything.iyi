@@ -144,13 +144,6 @@ def javascript?(path : String) : Bool
   [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"].any? { |ending| path.ends_with?(ending) }
 end
 
-# gate, enable and bench still need the Python adapter.
-def require_python_unit(name : String) : Nil
-  unit = "iyi/#{name}/unit.json"
-  return unless File.exists?(unit) && File.read(unit).includes?("\"language\": \"javascript\"")
-  fail("#{name} is a JavaScript function; bench does not support JavaScript yet")
-end
-
 def resolve_worker(worker : String) : String
   File.exists?(worker) ? worker : (File.exists?(worker + ".exe") ? worker + ".exe" : worker)
 end
@@ -374,7 +367,6 @@ def enable_function(name : String, seal : String, mode : String) : Int32
 end
 
 def bench_function(name : String) : Int32
-  require_python_unit(name)
   py = ENV.fetch("PYTHON", "python3")
   status = Process.run(py, [ROOT + "/src/adapter/python/bench.py", name])
   if status.is_a?(ProcessResult)

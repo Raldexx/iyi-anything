@@ -26,8 +26,8 @@ USAGE = "Usage:
   iyi-anything gate <function> --seal <code>
   iyi-anything selftest
   iyi-anything record <cases.jsonl> --normalize uuid,time -- <original command>
-  iyi-anything http record <requests.jsonl> [--normalize uuid,time] [--timeout <ms>] -- <server command>
-  iyi-anything http replay [--timeout <ms>] -- <server command>
+  iyi-anything http record <requests.jsonl> [--files <folder>] [--normalize uuid,time] [--timeout <ms>] -- <server command>
+  iyi-anything http replay [--files <folder>] [--timeout <ms>] -- <server command>
   iyi-anything doctor
   iyi-anything go [--module <file>] -- <python or node program>
   iyi-anything go <function> --module <file> [--inputs <json>] [--seal <code>]

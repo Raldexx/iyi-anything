@@ -1,0 +1,8 @@
+{"name":"list","path":"/posts"}
+{"name":"one","path":"/posts/1"}
+{"name":"missing","path":"/posts/99"}
+{"name":"add","method":"POST","path":"/posts","headers":{"Content-Type":"application/json"},"body":"{\"title\":\"b ğ\"}"}
+{"name":"change","method":"PATCH","path":"/posts/1","headers":{"Content-Type":"application/json"},"body":"{\"title\":\"z\"}"}
+{"name":"remove","method":"DELETE","path":"/posts/2"}
+{"name":"after","path":"/posts"}
+{"name":"search","path":"/posts?q=z"}

@@ -1,0 +1,10 @@
+{"name": "sort", "args": ["1.2.3", "1.0.0", "2.0.0-rc.1", "1.10.0"]}
+{"name": "range", "args": ["-r", "^1.2", "1.1.9", "1.2.0", "1.9.9", "2.0.0"]}
+{"name": "inc_patch", "args": ["-i", "patch", "1.2.3"]}
+{"name": "inc_pre", "args": ["-i", "prerelease", "1.2.3-beta.1"]}
+{"name": "coerce", "args": ["-c", "v2"]}
+{"name": "invalid", "args": ["not-a-version"]}
+{"name": "loose", "args": ["-l", "=v1.2.3"]}
+{"name": "prerelease_range", "args": ["-r", ">=1.0.0", "-p", "1.5.0-a"]}
+{"name": "help", "args": ["-h"]}
+{"name": "reverse", "args": ["-rv", "1.0.0", "2.0.0"]}

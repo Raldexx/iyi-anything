@@ -1,0 +1,8 @@
+{"name": "headings", "args": ["-i", "in.md", "-o", "out.html"], "files": {"in.md": "# Başlık ğ\n\n## Two\n"}}
+{"name": "list", "args": ["-i", "in.md", "-o", "out.html"], "files": {"in.md": "- a\n- b\n  1. c\n"}}
+{"name": "code", "args": ["-i", "in.md", "-o", "out.html"], "files": {"in.md": "```js\nlet a = 1 < 2;\n```\n"}}
+{"name": "table", "args": ["-i", "in.md", "-o", "out.html"], "files": {"in.md": "|a|b|\n|-|-|\n|1|2|\n"}}
+{"name": "links", "args": ["-i", "in.md", "-o", "out.html"], "files": {"in.md": "[x](http://e.com/a?b=1&c=2) <http://e.com>\n"}}
+{"name": "html", "args": ["-i", "in.md", "-o", "out.html"], "files": {"in.md": "<div>x</div>\n\n*em* **strong** ~~del~~\n"}}
+{"name": "empty", "args": ["-i", "in.md", "-o", "out.html"], "files": {"in.md": ""}}
+{"name": "task", "args": ["-i", "in.md", "-o", "out.html"], "files": {"in.md": "- [x] done\n- [ ] no\n"}}

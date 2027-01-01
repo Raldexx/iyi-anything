@@ -112,3 +112,51 @@ http.createServer((req, res) => {
 """, encoding="utf-8")
     result = tool(tmp_path, "http", "replay", "--", "node", "port.mjs")
     assert result.returncode == 0, result.stdout + result.stderr
+
+
+# json-server takes the port as an option and writes to its database file.
+def test_port_option_and_fresh_starting_files(tmp_path):
+    server = """import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        with open('db.txt', 'a') as f: f.write('+')
+        self.send_response(200); self.end_headers()
+        self.wfile.write(open('db.txt', 'rb').read())
+HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
+"""
+    (tmp_path / "s.py").write_text(server, encoding="utf-8")
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data/db.txt").write_text("a", encoding="utf-8")
+    (tmp_path / "r.jsonl").write_text('{"name":"one","path":"/"}\n', encoding="utf-8")
+    first = tool(tmp_path, "http", "record", "r.jsonl", "--files", "data", "--", sys.executable, "s.py", "__PORT__")
+    assert "1 requests recorded, 0 unstable" in first.stdout, first.stdout + first.stderr
+    second = tool(tmp_path, "http", "replay", "--files", "data", "--", sys.executable, "s.py", "__PORT__")
+    assert second.returncode == 0, second.stdout + second.stderr
+    assert (tmp_path / "data/db.txt").read_text(encoding="utf-8") == "a"
+
+
+def test_files_folder_wins_over_a_file_of_the_same_name(tmp_path):
+    server = """import os, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        with open(sys.argv[1], 'a') as f: f.write('+')
+        self.send_response(200)
+        self.send_header('Location', 'http://%s/x' % self.headers['Host'])
+        self.end_headers()
+        self.wfile.write(open(sys.argv[1], 'rb').read())
+HTTPServer(('127.0.0.1', int(os.environ['PORT'])), H).serve_forever()
+"""
+    (tmp_path / "s.py").write_text(server, encoding="utf-8")
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data/db.txt").write_text("copy", encoding="utf-8")
+    (tmp_path / "db.txt").write_text("original", encoding="utf-8")
+    (tmp_path / "r.jsonl").write_text('{"name":"one","path":"/"}\n', encoding="utf-8")
+    result = tool(tmp_path, "http", "record", "r.jsonl", "--files", "data", "--", sys.executable, "s.py", "db.txt")
+    assert "1 requests recorded, 0 unstable" in result.stdout, result.stdout + result.stderr
+    saved = (tmp_path / ".iyi-anything/http.jsonl").read_text(encoding="utf-8")
+    assert "copy+" in saved and ":__PORT__/x" in saved, saved
+    assert (tmp_path / "db.txt").read_text(encoding="utf-8") == "original"

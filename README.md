@@ -56,8 +56,11 @@ iyi-anything http record requests.jsonl -- python server.py
 iyi-anything http replay -- node server.mjs
 ```
 
-The server must listen on the port in the `PORT` environment variable. It starts in an empty folder,
-gets the requests in order, and is then stopped. `record` runs it twice and does not compare answers
+The server must listen on the port in the `PORT` environment variable, or take it as an argument:
+write `__PORT__` where the number goes. It starts in an empty folder, or in a fresh copy of the folder
+given with `--files` (pass it to `record` and `replay`), gets the requests in order, and is then stopped.
+Name data files relative to that folder. Without `--files`, a file named on the command line is the real
+one, and the server can change it. `record` runs it twice and does not compare answers
 that change between the runs. Status, body (UTF-8 text) and these headers are compared: `Allow`,
 `Cache-Control`, `Content-Disposition`, `Content-Type`, `Location`, `Set-Cookie`, `WWW-Authenticate`.
 Files the server writes are not compared.

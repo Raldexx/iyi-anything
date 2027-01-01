@@ -8,6 +8,26 @@ Tests passed on both Linux and Windows.
 
 Agents: follow [skills/iyi-anything/SKILL.md](skills/iyi-anything/SKILL.md) to migrate a function.
 
+## Helpers for people and agents
+
+```bash
+iyi-anything doctor                                  # what is missing
+iyi-anything go -- python app.py                     # profile, then suggest a function
+iyi-anything go NAME --module src/m.py               # next step; run again to resume
+iyi-anything replay NAME --worker iyi/NAME/NAME --json
+```
+
+`go` profiles Python and Node programs. Very short functions may not show up in a Node profile.
+`--json` works on every command and gives `command`, `ok`, `exit_code`, `output`, `errors` and,
+after `record`, `seal`. The output lines themselves are not broken into fields.
+
+MCP: run `src/mcp_server.py` with Python (build the tool first). It offers one tool that takes the
+command line and the project folder. Like the command line, it can run your programs.
+
+```json
+{"mcpServers": {"iyi-anything": {"command": "python", "args": ["C:/path/to/iyi-anything/src/mcp_server.py"]}}}
+```
+
 ## Installation
 
 ```bash
@@ -170,6 +190,9 @@ Before compiling, the
 gate also rejects source that names `File`, `Dir`, `require`, `lib` or macros, or imports anything
 but pure std modules. This is a text check, not a sandbox, so such a word inside a string is rejected
 too. The project needs at least one `*_test.iyi` file, or the test step fails.
+
+A passed gate means the two versions agreed on the inputs that were tried. It is not a proof: code that
+differs on one untried value passes, so read the migrated code as well.
 
 Replay groups cases with the same mismatch so repeated differences show one report.
 

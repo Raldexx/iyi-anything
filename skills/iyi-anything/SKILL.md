@@ -8,6 +8,15 @@ description: Migrate one Python, JavaScript or TypeScript function to the iyi la
 You write the iyi code. The `iyi-anything` tool records what the old function does and checks
 your code against it. The work is done only when `gate` passes.
 
+## Shortcuts
+
+- `iyi-anything doctor` says what is missing.
+- `iyi-anything go -- python app.py` (or `-- node app.mjs`) profiles the program and suggests a function.
+- `iyi-anything go NAME --module MODULE` does the next step and stops when it is your turn. Run it again
+  to resume. It records with `--edge-cases` unless you pass `--inputs`, and that choice matters: see
+  step 2 first. Add `--seal SEAL` to run the gate.
+- Add `--json` to any command for machine-readable output.
+
 ## Rules
 
 - Move one function at a time.
@@ -83,6 +92,7 @@ does this still fails `gate`, so recorded inputs must really be handled.
 | `as_i64?` | returns `nil` for `2.0` | for JavaScript numbers use `as_f?`, which also accepts `2` |
 | `size` of text | counts characters: `"🙂a".size` is 2, JavaScript `.length` is 3 | count UTF-16 units yourself when JavaScript needs `.length` |
 | `Program.args` | does not include the program name | do not skip the first item |
+| Python keyword arguments | arrive in `kwargs`, not `args`; `--edge-cases` always passes by name | read `kwargs["x"]?` first, then `args` |
 | JavaScript `undefined` | arrives as `{"$undefined": true}` | treat it as a missing argument |
 | `File`, `Dir`, `require`, `lib`, macros | `gate` rejects them, even inside a string | do not use them |
 
@@ -104,6 +114,9 @@ iyi-anything gate NAME --seal SEAL
 
 `gate` also tries fresh inputs that are not shown to you. If they differ, find the rule you
 missed in the original code. Do not special-case the recorded inputs.
+
+A pass means "same on the inputs that were tried", not "same on every input". Code that differs on one
+rare value can pass. Compare your code with the original by reading it too.
 
 ## 5. Switch on
 

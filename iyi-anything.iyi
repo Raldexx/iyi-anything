@@ -4,6 +4,7 @@ module iyi_anything
 import std/dir::{Dir}
 import std/random::{Random}
 import std/env::{ENV}
+import std/json::{Any}
 import std/process::{Process, ProcessResult, ProcessError}
 import src/case::{Case, Recorded, parse_case, parse_recorded, recorded_line}
 import src/runner::{run_case}
@@ -23,12 +24,16 @@ USAGE = "Usage:
   iyi-anything replay <function> --worker <iyi-worker> --case <case-name>
   iyi-anything gate <function> --seal <code>
   iyi-anything selftest
+  iyi-anything doctor
+  iyi-anything go [--module <file>] -- <python or node program>
+  iyi-anything go <function> --module <file> [--inputs <json>] [--seal <code>]
   iyi-anything enable <function> --seal <code> [--shadow]
   iyi-anything status <function>
   iyi-anything disable <function>
   iyi-anything bench <function>
   iyi-anything record <cases.jsonl> [--timeout SECONDS] -- <original program>
   iyi-anything replay [--timeout SECONDS] -- <new program>
+add --json to any command for machine-readable output
 exit codes: 0 passed, 1 differences found, 2 tool error"
 
 FOLDER = ".iyi-anything"
@@ -399,11 +404,16 @@ def bench_function(name : String) : Int32
   fail("could not run '#{py}'")
 end
 
-def selftest : Int32
-  py = ENV.fetch("PYTHON", "python3")
+def own_path : String
   tool = ROOT + "/iyi-anything"
   tool += ".exe" if !File.exists?(tool)
   fail("#{tool} not found; build iyi-anything first") unless File.exists?(tool)
+  tool
+end
+
+def selftest : Int32
+  py = ENV.fetch("PYTHON", "python3")
+  tool = own_path
   status = Process.run(py, [ROOT + "/src/adapter/python/selftest.py", tool])
   if status.is_a?(ProcessResult)
     print status.stdout
@@ -413,7 +423,80 @@ def selftest : Int32
   fail("could not run selftest with '#{py}'")
 end
 
+# One line of the doctor report. Returns false when the program cannot be used.
+def check(label : String, program : String, args : Array(String), fix : String, required : Bool) : Bool
+  result = Process.run(program, args)
+  if result.is_a?(ProcessResult)
+    if result.exit_code == 0
+      words = result.stdout.strip
+      words = words.split('\n')[0] unless words.empty?
+      puts "ok       #{label} #{words}"
+      return true
+    end
+  end
+  puts "#{required ? "missing " : "optional"} #{label}: #{fix}"
+  false
+end
+
+def doctor : Int32
+  py = ENV.fetch("PYTHON", "python3")
+  node = ENV.fetch("NODE", "node")
+  compiler = check("iyi", ENV.fetch("IYI", "iyi"), ["--version"], "install iyi 0.22.0 or set IYI", true)
+  python = check("Python", py, ["-c", "import sys; print(sys.version.split()[0])"], "install Python 3 or set PYTHON to its full path", true)
+  if python
+    check("pytest", py, ["-c", "import pytest; print(pytest.__version__)"], "only for --from-tests: pip install pytest", false)
+  end
+  if check("Node", node, ["--version"], "only for JavaScript: install Node 22.15 or newer, or set NODE", false)
+    if File.exists?(ROOT + "/node_modules/acorn/package.json")
+      puts "ok       acorn"
+    else
+      puts "optional acorn: only for JavaScript: run 'npm install' in #{ROOT}"
+    end
+  end
+  compiler && python ? 0 : 1
+end
+
+def go_command(arguments : Array(String)) : Int32
+  py = ENV.fetch("PYTHON", "python3")
+  status = Process.run(py, [ROOT + "/src/go.py", own_path] + arguments)
+  if status.is_a?(ProcessResult)
+    print status.stdout
+    STDERR.print status.stderr
+    return status.exit_code
+  end
+  fail("could not run '#{py}'; run 'iyi-anything doctor'")
+end
+
+# Runs the same command again and wraps what it printed, so every command has one JSON form.
+def json_command(arguments : Array(String)) : Int32
+  result = Process.run(own_path, arguments)
+  if result.is_a?(ProcessResult)
+    report = {} of String => Any
+    report["command"] = Any.new(arguments.map { |a| Any.new(a) })
+    report["ok"] = Any.new(result.exit_code == 0)
+    report["exit_code"] = Any.new(result.exit_code.to_i64)
+    output = result.stdout.split('\n').select { |l| !l.strip.empty? }
+    errors = result.stderr.split('\n').select { |l| !l.strip.empty? }
+    report["output"] = Any.new(output.map { |l| Any.new(l.strip) })
+    report["errors"] = Any.new(errors.map { |l| Any.new(l.strip) })
+    output.each do |line|
+      report["seal"] = Any.new(line.split(' ')[1]) if line.starts_with?("seal: ")
+    end
+    puts Any.new(report).to_json
+    return result.exit_code
+  end
+  fail("could not run the tool again for --json")
+end
+
 def main(argv : Array(String)) : Int32
+  # --json after "--" belongs to the program being run, not to this tool.
+  stop = argv.index("--") || argv.size
+  flag = argv.index("--json")
+  if !flag.nil?
+    return json_command(argv[0, flag] + argv[flag + 1, argv.size - flag - 1]) if flag < stop
+  end
+  return doctor if argv.size == 1 && argv[0] == "doctor"
+  return go_command(argv[1, argv.size - 1]) if argv.size >= 2 && argv[0] == "go"
   return selftest if argv.size == 1 && argv[0] == "selftest"
   return bench_function(argv[1]) if argv.size == 2 && argv[0] == "bench"
   return switch_command(argv) if argv.size == 2 && (argv[0] == "disable" || argv[0] == "status")

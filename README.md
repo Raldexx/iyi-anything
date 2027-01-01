@@ -28,6 +28,20 @@ command line and the project folder. Like the command line, it can run your prog
 {"mcpServers": {"iyi-anything": {"command": "python", "args": ["C:/path/to/iyi-anything/src/mcp_server.py"]}}}
 ```
 
+## Values that change every run
+
+A case whose output changes between two runs is unstable and is not compared. If the changing part
+is a UUID or a timestamp, mask it and keep comparing the rest:
+
+```bash
+iyi-anything record cases.jsonl --normalize uuid,time -- python original.py
+iyi-anything http record requests.jsonl --normalize uuid,time -- python server.py
+```
+
+`time` matches `2027-01-01T10:20:30.5Z` style and HTTP date style values, not a date alone and not
+epoch numbers. Replay applies the same masks, so a port that writes a different time *format* among
+those styles also passes.
+
 ## Web servers
 
 Write one request per line. Only `name` and `path` are required:

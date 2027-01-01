@@ -6,6 +6,7 @@ import std/random::{Random}
 import std/env::{ENV}
 import std/json::{Any}
 import std/process::{Process, ProcessResult, ProcessError}
+import src/normalize::{known?, mask_outcome}
 import src/case::{Case, Recorded, parse_case, parse_recorded, recorded_line}
 import src/runner::{run_case}
 import src/compare::{difference}
@@ -24,7 +25,8 @@ USAGE = "Usage:
   iyi-anything replay <function> --worker <iyi-worker> --case <case-name>
   iyi-anything gate <function> --seal <code>
   iyi-anything selftest
-  iyi-anything http record <requests.jsonl> [--timeout <ms>] -- <server command>
+  iyi-anything record <cases.jsonl> --normalize uuid,time -- <original command>
+  iyi-anything http record <requests.jsonl> [--normalize uuid,time] [--timeout <ms>] -- <server command>
   iyi-anything http replay [--timeout <ms>] -- <server command>
   iyi-anything doctor
   iyi-anything go [--module <file>] -- <python or node program>
@@ -312,7 +314,7 @@ def gate_function(name : String, seal : String) : Int32
   0
 end
 
-def record_cases(path : String, command : Array(String), ms : Int32) : Int32
+def record_cases(path : String, command : Array(String), ms : Int32, kinds : Array(String)) : Int32
   inputs = [] of Case
   seen = {} of String => Bool
   lines_of(path).each do |line|
@@ -332,7 +334,8 @@ def record_cases(path : String, command : Array(String), ms : Int32) : Int32
     first = run_case(command, c, work, ms)
     second = run_case(command, c, work, ms)
     fail("#{c.name}: original program timed out") if first.nil? || second.nil?
-    changed = !(first == second)
+    first = mask_outcome(first, kinds)
+    changed = !(first == mask_outcome(second, kinds))
     if first.code == 0
       succeeded = true
     elsif first_error.empty?
@@ -342,7 +345,7 @@ def record_cases(path : String, command : Array(String), ms : Int32) : Int32
       unstable += 1
       puts "unstable: #{c.name} (different results across two runs)"
     end
-    saved << recorded_line(Recorded.new(c, first, changed))
+    saved << recorded_line(Recorded.new(c, first, changed, kinds))
   end
   # If the command is wrong, every case returns the same error and creates an invalid answer key.
   fail("original program did not succeed on any case; nothing was recorded\n#{first_error}") unless succeeded
@@ -365,7 +368,7 @@ def replay_cases(command : Array(String), ms : Int32) : Int32
     else
       compared += 1
       actual = run_case(command, item.input, work, ms)
-      problem = actual.nil? ? "timeout" : difference(item.expected, actual)
+      problem = actual.nil? ? "timeout" : difference(item.expected, mask_outcome(actual, item.normalize))
       if problem.nil?
         passed += 1
       else
@@ -535,7 +538,14 @@ def main(argv : Array(String)) : Int32
     ms = seconds * 1000
     options = options[0, at] + options[at + 2, options.size - at - 2]
   end
-  return record_cases(options[1], command, ms) if options.size == 2 && options[0] == "record"
+  kinds = [] of String
+  at = options.index("--normalize")
+  unless at.nil?
+    kinds = at + 1 < options.size ? options[at + 1].split(',') : [""]
+    fail("--normalize takes uuid, time or uuid,time, and only with record") unless options[0]? == "record" && kinds.all? { |k| known?(k) }
+    options = options[0, at] + options[at + 2, options.size - at - 2]
+  end
+  return record_cases(options[1], command, ms, kinds) if options.size == 2 && options[0] == "record"
   return replay_cases(command, ms) if options.size == 1 && options[0] == "replay"
   fail("unrecognized command\n#{USAGE}")
 end

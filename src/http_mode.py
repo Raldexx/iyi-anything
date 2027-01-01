@@ -2,6 +2,7 @@
 import http.client
 import json
 import os
+import re
 import shutil
 import signal
 import socket
@@ -15,6 +16,28 @@ RECORDING = Path(".iyi-anything/http.jsonl")
 # Headers that carry behaviour. Others (Date, Server, ETag, ...) differ between servers by design.
 HEADERS = ("allow", "cache-control", "content-disposition", "content-type", "location", "set-cookie",
            "www-authenticate")
+
+
+# Keep the patterns the same as in src/normalize.iyi.
+PATTERNS = {
+    "uuid": [(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", "<uuid>")],
+    "time": [(r"[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?(Z|[+-][0-9]{2}:?[0-9]{2})?",
+              "<time>"),
+             (r"(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) "
+              r"[0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT", "<time>")],
+}
+
+
+def mask(answer, kinds):
+    def clean(text):
+        for kind in kinds:
+            for pattern, word in PATTERNS[kind]:
+                text = re.sub(pattern, word, text)
+        return text
+    if "error" in answer:
+        return answer
+    headers = {key: [clean(value) for value in values] for key, values in answer["headers"].items()}
+    return {"status": answer["status"], "headers": headers, "body": clean(answer["body"])}
 
 
 class ToolError(Exception):
@@ -100,7 +123,7 @@ def read_lines(path):
     return items
 
 
-def record(path, command, seconds):
+def record(path, command, seconds, kinds):
     requests = read_lines(path)
     for request in requests:
         unknown = set(request) - {"name", "method", "path", "headers", "body"}
@@ -111,7 +134,9 @@ def record(path, command, seconds):
         if "error" in answer:
             raise ToolError(f"{request['name']}: no response from the original server ({answer['error']})")
     RECORDING.parent.mkdir(exist_ok=True)
-    lines = [{"request": r, "expected": a, "unstable": a != b} for r, a, b in zip(requests, first, second)]
+    first, second = [mask(a, kinds) for a in first], [mask(b, kinds) for b in second]
+    lines = [{"request": r, "expected": a, "unstable": a != b, "normalize": kinds}
+             for r, a, b in zip(requests, first, second)]
     RECORDING.write_text("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines), encoding="utf-8")
     print(f"{len(lines)} requests recorded, {sum(line['unstable'] for line in lines)} unstable")
     return 0
@@ -139,7 +164,7 @@ def replay(command, seconds):
         if line["unstable"]:
             continue
         compared += 1
-        found = difference(line["expected"], answer)
+        found = difference(line["expected"], mask(answer, line.get("normalize", [])))
         if found:
             print(f"FAIL {line['request']['name']}: {found}")
         else:
@@ -162,8 +187,15 @@ def main(argv):
             place = args.index("--timeout")
             seconds = int(args[place + 1]) / 1000
             del args[place:place + 2]
+        kinds = []
+        if "--normalize" in args:
+            place = args.index("--normalize")
+            kinds = args[place + 1].split(",")
+            if args[:1] != ["record"] or set(kinds) - set(PATTERNS):
+                raise ToolError("--normalize takes uuid, time or uuid,time, and only with record")
+            del args[place:place + 2]
         if command and args[:1] == ["record"] and len(args) == 2:
-            return record(Path(args[1]), command, seconds)
+            return record(Path(args[1]), command, seconds, kinds)
         if command and args == ["replay"]:
             return replay(command, seconds)
         raise ToolError(usage)

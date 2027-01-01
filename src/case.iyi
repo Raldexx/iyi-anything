@@ -34,8 +34,9 @@ pub struct Recorded
   getter input : Case
   getter expected : Outcome
   getter unstable : Bool
+  getter normalize : Array(String)
 
-  def initialize(@input : Case, @expected : Outcome, @unstable : Bool)
+  def initialize(@input : Case, @expected : Outcome, @unstable : Bool, @normalize : Array(String))
   end
 end
 
@@ -74,7 +75,7 @@ pub def parse_case(line : String, recorded : Bool) : Case
         raise "file name '#{k}' must be a relative path inside the case folder" unless safe_name?(k)
         files[k] = text(v, key)
       end
-    elsif !(recorded && (key == "changed" || key == "code" || key == "stdout" || key == "stderr" || key == "unstable"))
+    elsif !(recorded && (key == "changed" || key == "normalize" || key == "code" || key == "stdout" || key == "stderr" || key == "unstable"))
       raise "bilinmeyen alan '#{key}'"
     end
   end
@@ -95,7 +96,14 @@ pub def parse_recorded(line : String) : Recorded
     changed = map
   end
   outcome = Outcome.new(doc["code"].as_i, text(doc["stdout"], "stdout"), text(doc["stderr"], "stderr"), changed)
-  Recorded.new(input, outcome, doc["unstable"].as_bool)
+  kinds = [] of String
+  list = doc["normalize"]?
+  unless list.nil?
+    items = list.as_a?
+    raise "'normalize' must be a list" if items.nil?
+    items.each { |item| kinds << text(item, "normalize") }
+  end
+  Recorded.new(input, outcome, doc["unstable"].as_bool, kinds)
 end
 
 pub def recorded_line(item : Recorded) : String
@@ -105,5 +113,6 @@ pub def recorded_line(item : Recorded) : String
     ",\"stdin\":" + JSON.to_json(c.stdin) + ",\"env\":" + JSON.to_json(c.env) +
     ",\"files\":" + JSON.to_json(c.files) + ",\"changed\":" + JSON.to_json(o.files) +
     ",\"code\":#{o.code},\"stdout\":" + JSON.to_json(o.stdout) +
-    ",\"stderr\":" + JSON.to_json(o.stderr) + ",\"unstable\":#{item.unstable}}"
+    ",\"stderr\":" + JSON.to_json(o.stderr) + ",\"normalize\":" + JSON.to_json(item.normalize) +
+    ",\"unstable\":#{item.unstable}}"
 end

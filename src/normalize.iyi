@@ -1,0 +1,42 @@
+# Masks values that differ on every run. Only what 'record --normalize' asked for is replaced.
+# Keep the patterns the same as in src/http_mode.py.
+module src/normalize
+
+import std/regex::{Regex}
+import src/case::{Outcome}
+
+pub def known?(kind : String) : Bool
+  kind == "uuid" || kind == "time"
+end
+
+pub def mask(text : String, kinds : Array(String)) : String
+  result = text
+  if kinds.includes?("uuid")
+    result = result.gsub(Regex.new("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"), "<uuid>")
+  end
+  if kinds.includes?("time")
+    # ISO 8601 date with a time, and the HTTP date form. A date alone is kept.
+    result = result.gsub(Regex.new("[0-9]{4}-[0-9]{2}-[0-9]{2}[T ][0-9]{2}:[0-9]{2}(:[0-9]{2}([.][0-9]+)?)?(Z|[+-][0-9]{2}:?[0-9]{2})?"), "<time>")
+    result = result.gsub(Regex.new("(Mon|Tue|Wed|Thu|Fri|Sat|Sun), [0-9]{2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT"), "<time>")
+  end
+  result
+end
+
+pub def mask_outcome(outcome : Outcome, kinds : Array(String)) : Outcome
+  return outcome if kinds.empty?
+  files = outcome.files
+  unless files.nil?
+    masked = {} of String => String?
+    files.keys.sorted.each do |name|
+      content = files[name]
+      key = mask(name, kinds)
+      # Two files can get the same masked name; keep both.
+      while masked.has_key?(key)
+        key += "+"
+      end
+      masked[key] = content.nil? ? nil : mask(content, kinds)
+    end
+    files = masked
+  end
+  Outcome.new(outcome.code, mask(outcome.stdout, kinds), mask(outcome.stderr, kinds), files)
+end

@@ -51,7 +51,9 @@ iyi-anything record NAME --module MODULE --from-tests -- node --test            
 ```
 
 `inputs.json` is a list such as `[{"args": [1, "a"]}, {"args": [0, ""]}]`. Include empty values,
-zero, negative numbers, fractions, non-ASCII text, and inputs that raise errors.
+zero, negative numbers, fractions, non-ASCII text, and inputs that raise errors. Also record what the
+function does with wrong types and missing arguments (`[{"args": ["1", "2"]}, {"args": [1]}]`).
+`gate` only checks the kinds of input you give it.
 
 ## 3. Write the iyi code
 
@@ -66,6 +68,10 @@ and return `Any.new(...)`. To raise the error the original raises:
 ```crystal
 return Any.new({"$error" => Any.new({"type" => Any.new("ValueError"), "message" => Any.new("bad input")})})
 ```
+
+Never invent an error or a result that the original does not have. For an input you do not handle,
+`raise "unsupported input"`: an enabled function then runs the original instead. A recorded case that
+does this still fails `gate`, so recorded inputs must really be handled.
 
 ### Traps, checked on iyi 0.22.0
 
@@ -113,4 +119,6 @@ or `gate` again.
 
 ## Report
 
-Say which function moved, the `gate` result, the `bench` numbers, and anything not tested.
+Say which function moved, the `gate` result, the `bench` numbers, whether the function is enabled, and
+which inputs were not tested or behave differently. If you ran `record` yourself, give the person the
+seal.

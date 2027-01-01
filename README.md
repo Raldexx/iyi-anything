@@ -74,7 +74,14 @@ The example involving Turkish characters remains failing because `upcase` in iyi
 {"name":"example","args":["a"],"stdin":"text","env":{"X":"1"}}
 ```
 
-Only `name` is required.
+Only `name` is required. `files` puts text files in the case folder before the program starts:
+
+```json
+{"name":"cleanup","files":{"old.log":"x","data/in.txt":"a,b"}}
+```
+
+`record` saves every file the program creates, changes or deletes there, and `replay` compares them.
+Recordings made before this have no file list, so record again to compare files.
 
 ## Function recording (Python, experimental)
 
@@ -206,7 +213,8 @@ Records are saved to `.iyi-anything/recorded.jsonl`. Environment variables and o
 
 ## Limitations
 
-- Only stdout, stderr, and exit codes are compared, not written files.
+- stdout, stderr, exit codes and files inside the case folder are compared. Files written elsewhere,
+  empty folders and permissions are not. Files must be UTF-8.
 - Each test case runs in an empty directory. Files specified in commands are converted to absolute paths.
 - Output must be UTF-8.
 - On Windows, `\r\n` and `\n` are treated as equivalent.

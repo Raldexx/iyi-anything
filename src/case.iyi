@@ -2,17 +2,20 @@
 module src/case
 
 import std/json::*
+import src/files::{safe_name?}
 
 pub struct Outcome
   getter code : Int32
   getter stdout : String
   getter stderr : String
+  # Files created, changed (content) or deleted (nil). nil as a whole: recorded before files were compared.
+  getter files : Hash(String, String?)?
 
-  def initialize(@code : Int32, @stdout : String, @stderr : String)
+  def initialize(@code : Int32, @stdout : String, @stderr : String, @files : Hash(String, String?)? = nil)
   end
 
   def ==(other : Outcome) : Bool
-    code == other.code && stdout == other.stdout && stderr == other.stderr
+    code == other.code && stdout == other.stdout && stderr == other.stderr && files == other.files
   end
 end
 
@@ -21,8 +24,9 @@ pub struct Case
   getter args : Array(String)
   getter stdin : String
   getter env : Hash(String, String)
+  getter files : Hash(String, String)
 
-  def initialize(@name : String, @args : Array(String), @stdin : String, @env : Hash(String, String))
+  def initialize(@name : String, @args : Array(String), @stdin : String, @env : Hash(String, String), @files : Hash(String, String))
   end
 end
 
@@ -49,6 +53,7 @@ pub def parse_case(line : String, recorded : Bool) : Case
   args = [] of String
   stdin = ""
   env = {} of String => String
+  files = {} of String => String
   fields.each do |key, value|
     if key == "name"
       name = text(value, key)
@@ -62,18 +67,34 @@ pub def parse_case(line : String, recorded : Bool) : Case
       pairs = value.as_h?
       raise "'env' must be an object" if pairs.nil?
       pairs.each { |k, v| env[k] = text(v, key) }
-    elsif !(recorded && (key == "code" || key == "stdout" || key == "stderr" || key == "unstable"))
+    elsif key == "files"
+      entries = value.as_h?
+      raise "'files' must be an object" if entries.nil?
+      entries.each do |k, v|
+        raise "file name '#{k}' must be a relative path inside the case folder" unless safe_name?(k)
+        files[k] = text(v, key)
+      end
+    elsif !(recorded && (key == "changed" || key == "code" || key == "stdout" || key == "stderr" || key == "unstable"))
       raise "bilinmeyen alan '#{key}'"
     end
   end
   raise "'name' field is required" if name.empty?
-  Case.new(name, args, stdin, env)
+  Case.new(name, args, stdin, env, files)
 end
 
 pub def parse_recorded(line : String) : Recorded
   input = parse_case(line, true)
   doc = JSON.parse(line)
-  outcome = Outcome.new(doc["code"].as_i, text(doc["stdout"], "stdout"), text(doc["stderr"], "stderr"))
+  changed = nil
+  entries = doc["changed"]?
+  unless entries.nil?
+    pairs = entries.as_h?
+    raise "'changed' must be an object" if pairs.nil?
+    map = {} of String => String?
+    pairs.each { |k, v| map[k] = v.as_s? }
+    changed = map
+  end
+  outcome = Outcome.new(doc["code"].as_i, text(doc["stdout"], "stdout"), text(doc["stderr"], "stderr"), changed)
   Recorded.new(input, outcome, doc["unstable"].as_bool)
 end
 
@@ -82,6 +103,7 @@ pub def recorded_line(item : Recorded) : String
   o = item.expected
   "{\"name\":" + JSON.to_json(c.name) + ",\"args\":" + JSON.to_json(c.args) +
     ",\"stdin\":" + JSON.to_json(c.stdin) + ",\"env\":" + JSON.to_json(c.env) +
+    ",\"files\":" + JSON.to_json(c.files) + ",\"changed\":" + JSON.to_json(o.files) +
     ",\"code\":#{o.code},\"stdout\":" + JSON.to_json(o.stdout) +
     ",\"stderr\":" + JSON.to_json(o.stderr) + ",\"unstable\":#{item.unstable}}"
 end

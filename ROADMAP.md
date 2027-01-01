@@ -34,6 +34,7 @@ The following are deliberately **out of scope for 1.0**:
 | 0.6 | Done. `enable`, `disable`, shadow mode, fallback and `bench` work. One worker process is reused; small functions are still slower than plain Python. |
 | 0.7 | Done. `selftest` passed 16/16. `format` and `parse` from bytes (recorded from its tests), `clamp`, `inRange` and `capitalize` from es-toolkit. Limits: function declarations only; no Jest or Vitest; `analyze` treats every top-level `var` or `let` as global state. |
 | 0.8 | Done. Skill file (an unfamiliar agent migrated a JavaScript function with it, unaided), `--json`, MCP server, `go` and `doctor`. Limits: `--json` wraps the text output; `go` profiles Python and Node only. |
+| 0.9 | In progress. Created, changed and deleted files are compared. Still open: HTTP mode, normalizers, three real projects. |
 
 ## Experiments Before Starting
 

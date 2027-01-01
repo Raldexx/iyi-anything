@@ -1,0 +1,52 @@
+# The files in a case folder: writing the starting ones and listing what the program changed.
+module src/files
+
+import std/dir::{Dir}
+import std/file_utils::{FileUtils}
+
+# A case file must stay inside the case folder.
+pub def safe_name?(name : String) : Bool
+  return false if name.empty? || name.starts_with?("/") || name.includes?("\\") || name.includes?(":")
+  name.split('/').none? { |part| part.empty? || part == "." || part == ".." }
+end
+
+pub def write_files(root : String, files : Hash(String, String)) : Nil
+  files.each do |name, content|
+    parts = name.split('/')
+    Dir.mkdir_p(root + "/" + parts[0, parts.size - 1].join("/")) if parts.size > 1
+    File.write(root + "/" + name, content)
+  end
+end
+
+def collect(root : String, prefix : String, found : Hash(String, String)) : Nil
+  Dir.new(prefix.empty? ? root : root + "/" + prefix).children.each do |child|
+    name = prefix.empty? ? child : prefix + "/" + child
+    path = root + "/" + name
+    if File.symlink?(path)
+      found[name] = "(link)"
+    elsif File.directory?(path)
+      collect(root, name, found)
+    else
+      content = File.read(path)
+      copy = String.build do |io|
+        content.each_char { |c| io << c }
+      end
+      raise "file '#{name}' is not UTF-8; binary files cannot be compared" unless copy == content
+      found[name] = content
+    end
+  end
+end
+
+# Every file the program created or changed, with its content, and nil for every deleted one.
+pub def changed_files(root : String, before : Hash(String, String)) : Hash(String, String?)
+  after = {} of String => String
+  collect(root, "", after)
+  changed = {} of String => String?
+  after.keys.sorted.each do |name|
+    changed[name] = after[name] if before[name]? != after[name]
+  end
+  before.keys.sorted.each do |name|
+    changed[name] = nil unless after.has_key?(name)
+  end
+  changed
+end

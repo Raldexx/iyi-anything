@@ -22,10 +22,26 @@ def first_difference(stream : String, expected : String, actual : String) : Stri
   "#{stream} line #{line}, character #{column}\n    expected: #{expected.inspect}\n    actual:   #{actual.inspect}"
 end
 
+def shown(files : Hash(String, String?), name : String) : String
+  return "unchanged" unless files.has_key?(name)
+  content = files[name]
+  content.nil? ? "deleted" : content.inspect
+end
+
+def files_difference(expected : Hash(String, String?)?, actual : Hash(String, String?)?) : String?
+  return nil if expected.nil? || actual.nil?
+  (expected.keys + actual.keys).uniq.sorted.each do |name|
+    want = shown(expected, name)
+    got = shown(actual, name)
+    return "file #{name}\n    expected: #{want}\n    actual:   #{got}" if want != got
+  end
+  nil
+end
+
 # Returns nil when they are equal.
 pub def difference(expected : Outcome, actual : Outcome) : String?
   return "exit code: expected #{expected.code}, got #{actual.code}\n    stderr: #{actual.stderr.inspect}" if expected.code != actual.code
   return first_difference("stdout", expected.stdout, actual.stdout) if expected.stdout != actual.stdout
   return first_difference("stderr", expected.stderr, actual.stderr) if expected.stderr != actual.stderr
-  nil
+  files_difference(expected.files, actual.files)
 end

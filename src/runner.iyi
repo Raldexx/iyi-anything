@@ -5,6 +5,7 @@ import std/process::{Process, ProcessResult, ProcessError}
 import std/dir::{Dir}
 import std/file_utils::{FileUtils}
 import src/case::{Case, Outcome}
+import src/files::{write_files, changed_files}
 
 # On Windows, text output ends with \r\n; it is normalized only there to avoid treating it as a difference.
 def newlines(s : String) : String
@@ -59,5 +60,8 @@ pub def run_case(command : Array(String), input : Case, work : String, ms : Int3
   FileUtils.rm_rf(work)
   Dir.mkdir_p(work)
   defer FileUtils.rm_rf(work)
-  execute(command, input, work, ms)
+  write_files(work, input.files)
+  result = execute(command, input, work, ms)
+  return nil if result.nil?
+  Outcome.new(result.code, result.stdout, result.stderr, changed_files(work, input.files))
 end

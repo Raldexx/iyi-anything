@@ -6,6 +6,8 @@ Written with iyi 0.22.0. See the complete plan in [ROADMAP.md](ROADMAP.md).
 
 Tests passed on both Linux and Windows.
 
+Agents: follow [skills/iyi-anything/SKILL.md](skills/iyi-anything/SKILL.md) to migrate a function.
+
 ## Installation
 
 ```bash

@@ -28,6 +28,26 @@ command line and the project folder. Like the command line, it can run your prog
 {"mcpServers": {"iyi-anything": {"command": "python", "args": ["C:/path/to/iyi-anything/src/mcp_server.py"]}}}
 ```
 
+## Web servers
+
+Write one request per line. Only `name` and `path` are required:
+
+```json
+{"name":"add","method":"POST","path":"/items","headers":{"Content-Type":"application/json"},"body":"{\"id\":1}"}
+{"name":"list","path":"/items"}
+```
+
+```bash
+iyi-anything http record requests.jsonl -- python server.py
+iyi-anything http replay -- node server.mjs
+```
+
+The server must listen on the port in the `PORT` environment variable. It starts in an empty folder,
+gets the requests in order, and is then stopped. `record` runs it twice and does not compare answers
+that change between the runs. Status, body (UTF-8 text) and these headers are compared: `Allow`,
+`Cache-Control`, `Content-Disposition`, `Content-Type`, `Location`, `Set-Cookie`, `WWW-Authenticate`.
+Files the server writes are not compared.
+
 ## Installation
 
 ```bash

@@ -1,0 +1,178 @@
+"""`http record` and `http replay`: send the same requests to a server and compare the answers."""
+import http.client
+import json
+import os
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+RECORDING = Path(".iyi-anything/http.jsonl")
+# Headers that carry behaviour. Others (Date, Server, ETag, ...) differ between servers by design.
+HEADERS = ("allow", "cache-control", "content-disposition", "content-type", "location", "set-cookie",
+           "www-authenticate")
+
+
+class ToolError(Exception):
+    pass
+
+
+def free_port():
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+def stop(server):
+    if server.poll() is None:
+        if os.name == "nt":  # also ends processes the server started
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(server.pid)], capture_output=True)
+        else:
+            os.killpg(server.pid, signal.SIGKILL)
+    server.wait()
+
+
+def wait_until_listening(server, port, seconds, log):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end and server.poll() is None:
+        for host in ("127.0.0.1", "::1"):
+            try:
+                socket.create_connection((host, port), timeout=0.2).close()
+                return host
+            except OSError:
+                pass
+        time.sleep(0.05)
+    said = log.read_text(encoding="utf-8", errors="replace").strip()[-2000:]
+    raise ToolError(f"the server did not listen on the port in PORT\n{said}")
+
+
+def send(host, port, request, seconds):
+    connection = http.client.HTTPConnection(host, port, timeout=seconds)
+    try:
+        body = request.get("body", "").encode("utf-8")
+        connection.request(request.get("method", "GET"), request["path"], body or None, request.get("headers", {}))
+        response = connection.getresponse()
+        headers = {}
+        for key, value in response.getheaders():
+            if key.lower() in HEADERS:
+                headers.setdefault(key.lower(), []).append(value)
+        return {"status": response.status, "headers": headers, "body": response.read().decode("utf-8")}
+    except UnicodeDecodeError:
+        raise ToolError(f"{request['name']}: the response is not UTF-8 text")
+    except (OSError, http.client.HTTPException) as error:
+        return {"error": type(error).__name__}
+    finally:
+        connection.close()
+
+
+def run(command, requests, seconds):
+    """Start the server in an empty folder, send the requests in order, stop it."""
+    # Paths of existing files stay valid although the server runs in another folder.
+    command = [os.path.abspath(part) if Path(part).is_file() else part for part in command]
+    command[0] = shutil.which(command[0]) or command[0]  # finds npm.cmd and the like on Windows
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        work, log, port = Path(folder) / "work", Path(folder) / "server.log", free_port()
+        work.mkdir()
+        with log.open("wb") as out:
+            try:
+                server = subprocess.Popen(command, cwd=work, env={**os.environ, "PORT": str(port)},
+                                          stdin=subprocess.DEVNULL, stdout=out, stderr=out,
+                                          start_new_session=os.name != "nt")
+            except OSError as error:
+                raise ToolError(f"could not start {command[0]}: {error}")
+            try:
+                host = wait_until_listening(server, port, seconds, log)
+                return [send(host, port, request, seconds) for request in requests]
+            finally:
+                stop(server)
+
+
+def read_lines(path):
+    if not path.is_file():
+        raise ToolError(f"{path} not found")
+    items = [json.loads(line) for line in path.read_text(encoding="utf-8-sig").splitlines() if line.strip()]
+    if not items:
+        raise ToolError(f"{path} is empty")
+    return items
+
+
+def record(path, command, seconds):
+    requests = read_lines(path)
+    for request in requests:
+        unknown = set(request) - {"name", "method", "path", "headers", "body"}
+        if unknown or not request.get("name") or not str(request.get("path", "")).startswith("/"):
+            raise ToolError(f"each request needs name and a path starting with /; unknown fields: {sorted(unknown)}")
+    first, second = run(command, requests, seconds), run(command, requests, seconds)
+    for request, answer in zip(requests, first):
+        if "error" in answer:
+            raise ToolError(f"{request['name']}: no response from the original server ({answer['error']})")
+    RECORDING.parent.mkdir(exist_ok=True)
+    lines = [{"request": r, "expected": a, "unstable": a != b} for r, a, b in zip(requests, first, second)]
+    RECORDING.write_text("".join(json.dumps(line, ensure_ascii=False) + "\n" for line in lines), encoding="utf-8")
+    print(f"{len(lines)} requests recorded, {sum(line['unstable'] for line in lines)} unstable")
+    return 0
+
+
+def difference(expected, actual):
+    if "error" in actual:
+        return f"no response ({actual['error']})"
+    if expected["status"] != actual["status"]:
+        return f"status: expected {expected['status']}, got {actual['status']}"
+    for key in HEADERS:
+        want, got = expected["headers"].get(key), actual["headers"].get(key)
+        if want != got:
+            return f"header {key}: expected {want}, got {got}"
+    if expected["body"] != actual["body"]:
+        return f"body\n    expected: {expected['body']!r}\n    actual:   {actual['body']!r}"
+    return None
+
+
+def replay(command, seconds):
+    lines = read_lines(RECORDING)
+    answers = run(command, [line["request"] for line in lines], seconds)
+    compared = passed = 0
+    for line, answer in zip(lines, answers):
+        if line["unstable"]:
+            continue
+        compared += 1
+        found = difference(line["expected"], answer)
+        if found:
+            print(f"FAIL {line['request']['name']}: {found}")
+        else:
+            passed += 1
+    if compared == 0:
+        raise ToolError("every request is unstable, nothing was compared")
+    print(f"{passed}/{compared} passed, {len(lines) - compared} unstable (not compared)")
+    return 0 if passed == compared else 1
+
+
+def main(argv):
+    usage = "usage: http record <requests.jsonl> [--timeout ms] -- <server>  |  http replay [--timeout ms] -- <server>"
+    try:
+        if "--" not in argv:
+            raise ToolError(usage)
+        at = argv.index("--")
+        args, command = argv[:at], argv[at + 1:]
+        seconds = 10.0
+        if "--timeout" in args:
+            place = args.index("--timeout")
+            seconds = int(args[place + 1]) / 1000
+            del args[place:place + 2]
+        if command and args[:1] == ["record"] and len(args) == 2:
+            return record(Path(args[1]), command, seconds)
+        if command and args == ["replay"]:
+            return replay(command, seconds)
+        raise ToolError(usage)
+    except (ToolError, ValueError, IndexError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
+    sys.exit(main(sys.argv[1:]))

@@ -24,6 +24,8 @@ USAGE = "Usage:
   iyi-anything replay <function> --worker <iyi-worker> --case <case-name>
   iyi-anything gate <function> --seal <code>
   iyi-anything selftest
+  iyi-anything http record <requests.jsonl> [--timeout <ms>] -- <server command>
+  iyi-anything http replay [--timeout <ms>] -- <server command>
   iyi-anything doctor
   iyi-anything go [--module <file>] -- <python or node program>
   iyi-anything go <function> --module <file> [--inputs <json>] [--seal <code>]
@@ -456,9 +458,9 @@ def doctor : Int32
   compiler && python ? 0 : 1
 end
 
-def go_command(arguments : Array(String)) : Int32
+def python_script(arguments : Array(String)) : Int32
   py = ENV.fetch("PYTHON", "python3")
-  status = Process.run(py, [ROOT + "/src/go.py", own_path] + arguments)
+  status = Process.run(py, arguments)
   if status.is_a?(ProcessResult)
     print status.stdout
     STDERR.print status.stderr
@@ -496,7 +498,8 @@ def main(argv : Array(String)) : Int32
     return json_command(argv[0, flag] + argv[flag + 1, argv.size - flag - 1]) if flag < stop
   end
   return doctor if argv.size == 1 && argv[0] == "doctor"
-  return go_command(argv[1, argv.size - 1]) if argv.size >= 2 && argv[0] == "go"
+  return python_script([ROOT + "/src/go.py", own_path] + argv[1, argv.size - 1]) if argv.size >= 2 && argv[0] == "go"
+  return python_script([ROOT + "/src/http_mode.py"] + argv[1, argv.size - 1]) if argv.size >= 2 && argv[0] == "http"
   return selftest if argv.size == 1 && argv[0] == "selftest"
   return bench_function(argv[1]) if argv.size == 2 && argv[0] == "bench"
   return switch_command(argv) if argv.size == 2 && (argv[0] == "disable" || argv[0] == "status")

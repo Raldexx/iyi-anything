@@ -107,3 +107,22 @@ def test_analyze_allows_top_level_data_that_no_function_changes(tmp_path):
     assert report["read"] == "migratable", report
     for name in ("bump", "keep", "drop", "assign", "match", "empty", "random"):
         assert "global state" in report[name], (name, report)
+
+
+def test_analyze_follows_aliases_and_helpers(tmp_path):
+    source = ("const TABLE = {}\nconst LEAKED = []\nvar GIVEN = []\nconst NESTED = { a: [] }\n"
+              "const NAMES = ['a']\nvar SPACES = /\\s/g\n"
+              "function alias(a) { const m = TABLE; m[a] = 1 }\n"
+              "function leak() { return LEAKED }\n"
+              "function give(f) { f(GIVEN) }\n"
+              "function nested(a) { NESTED.a.push(a) }\n"
+              "function clean(a) { return NAMES.includes(a) && a.replace(SPACES, '') + NAMES[0] }\n"
+              "function outer(a) { return middle(a) }\n"
+              "function middle(a) { return alias(a) }\n"
+              "function fine(a) { return clean(a) }\n"
+              "module.exports = { alias, leak, give, nested, clean, outer, middle, fine }\n")
+    result = tool("analyze.mjs", tmp_path, "m.cjs", source)
+    report = dict(line.split(": ", 1) for line in result.stdout.splitlines())
+    for name in ("alias", "leak", "give", "nested", "outer", "middle"):
+        assert "global state" in report[name], (name, report)
+    assert report["clean"] == report["fine"] == "migratable", report

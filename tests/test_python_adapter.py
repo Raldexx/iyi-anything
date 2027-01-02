@@ -346,3 +346,43 @@ def test_analyze_allows_module_data_that_no_function_changes(tmp_path, capsys):
     assert report["read"] == "migratable", report
     for name in ("bump", "keep", "store", "seen", "roll"):
         assert "global state" in report[name], (name, report)
+
+
+def test_analyze_follows_aliases_and_helpers(tmp_path, capsys):
+    analyzer = load_module("analyze_adapter", ROOT / "src/adapter/python/analyze.py")
+    module = tmp_path / "m.py"
+    module.write_text(
+        "TABLE = {}\nLEAKED = []\nGIVEN = []\nNESTED = {'a': []}\nNAMES = ['a']\nLIMIT = 3\nif LIMIT:\n    LATE = []\n"
+        "def alias(a):\n    m = TABLE\n    m[a] = 1\n"
+        "def leak():\n    return LEAKED\n"
+        "def give(f):\n    f(GIVEN)\n"
+        "def nested(a):\n    NESTED['a'].append(a)\n"
+        "def late():\n    LATE.append(1)\n"
+        "def clean(a):\n    return [n for n in NAMES if a in NAMES], len(NAMES), LIMIT\n"
+        "def outer(a):\n    return middle(a)\n"
+        "def middle(a):\n    return alias(a)\n"
+        "def fine(a):\n    return clean(a)\n",
+        encoding="utf-8")
+    analyzer.analyze(str(module))
+    report = dict(line.strip().split(": ", 1) for line in capsys.readouterr().out.splitlines()[1:])
+    for name in ("alias", "leak", "give", "nested", "late", "outer", "middle"):
+        assert "global state" in report[name], (name, report)
+    assert report["clean"] == report["fine"] == "migratable", report
+
+
+def test_analyze_reads_tables_built_at_import_time(tmp_path, capsys):
+    analyzer = load_module("analyze_adapter", ROOT / "src/adapter/python/analyze.py")
+    module = tmp_path / "m.py"
+    module.write_text(
+        "SYMBOLS = ('B', 'K')\n"
+        "BOUNDS = [(1024 ** i, s) for i, s in enumerate(SYMBOLS)]\n"
+        "BOUNDS.append((float('inf'), ''))\n"
+        "RANGES = list(zip(BOUNDS, BOUNDS[1:]))\n"
+        "OBJECTS = [object() for _ in SYMBOLS]\n"
+        "def size(n):\n    for (a, b), (c, d) in RANGES:\n        return b\n"
+        "def objects():\n    return len(OBJECTS)\n",
+        encoding="utf-8")
+    analyzer.analyze(str(module))
+    report = dict(line.strip().split(": ", 1) for line in capsys.readouterr().out.splitlines()[1:])
+    assert report["size"] == "migratable", report
+    assert "global state" in report["objects"], report

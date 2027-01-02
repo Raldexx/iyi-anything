@@ -19,50 +19,102 @@ def dotted(node):
     return ".".join(reversed(parts))
 
 
-MUTATORS = {"add", "append", "clear", "discard", "extend", "insert", "pop", "popitem", "remove", "reverse",
-            "setdefault", "sort", "update"}
-# Calls whose result is plain data, so reading it later gives the same answer every time.
-DATA_CALLS = {"dict", "frozenset", "list", "range", "re.compile", "set", "tuple", "zip"}
+# Methods that read a list, dict or set and hand back nothing that could change it.
+READ_METHODS = {"copy", "count", "get", "index", "items", "join", "keys", "values"}
+READ_CALLS = {"all", "any", "dict", "enumerate", "frozenset", "len", "list", "max", "min", "reversed", "set",
+              "sorted", "sum", "tuple", "zip"}
 
 
-def is_data(value):
-    return value is not None and all(
-        dotted(node.func) in DATA_CALLS for node in ast.walk(value) if isinstance(node, ast.Call))
+def kind_of(value, kinds):
+    """'fixed' cannot change, 'flat' is a container of fixed items, None is anything else."""
+    if isinstance(value, ast.Constant):
+        return "fixed"
+    if isinstance(value, ast.Name):
+        return kinds.get(value.id)
+    if isinstance(value, ast.UnaryOp):
+        return kind_of(value.operand, kinds)
+    if isinstance(value, ast.BinOp):
+        sides = {kind_of(value.left, kinds), kind_of(value.right, kinds)}
+        return None if None in sides else "flat" if "flat" in sides else "fixed"
+    if isinstance(value, (ast.Tuple, ast.List, ast.Set, ast.Dict)):
+        items = value.keys + value.values if isinstance(value, ast.Dict) else value.elts
+        if any(kind_of(item, kinds) != "fixed" for item in items):
+            return None
+        return "fixed" if isinstance(value, ast.Tuple) else "flat"
+    if isinstance(value, ast.Subscript):
+        kind = kind_of(value.value, kinds)
+        return kind if isinstance(value.slice, ast.Slice) or kind is None else "fixed"
+    if isinstance(value, ast.ListComp):
+        inner = dict(kinds)
+        for loop in value.generators:
+            if not kind_of(loop.iter, inner):
+                return None
+            inner.update((n.id, "fixed") for n in ast.walk(loop.target) if isinstance(n, ast.Name))
+        return "flat" if kind_of(value.elt, inner) == "fixed" else None
+    if isinstance(value, ast.Call):
+        name = dotted(value.func)
+        if name == "enumerate" and value.args:
+            return "flat" if kind_of(value.args[0], kinds) else None
+        if name in {"float", "int", "str"}:
+            return "fixed" if all(kind_of(arg, kinds) == "fixed" for arg in value.args) else None
+        if name == "re.compile":
+            return "fixed"
+        if name in {"dict", "frozenset", "list", "range", "set", "tuple", "zip"}:
+            if all(kind_of(arg, kinds) for arg in value.args + [k.value for k in value.keywords]):
+                return "fixed" if name in {"frozenset", "range", "tuple"} else "flat"
+    return None
 
 
-def changed_names(tree):
-    """Names that some function writes to. Writes at import time are only setup."""
-    changed = set()
+def only_reads(node, parents):
+    """True when this use of a flat container cannot change it or pass it on."""
+    parent = parents.get(node)
+    if isinstance(parent, ast.Subscript) and parent.value is node:
+        return isinstance(parent.ctx, ast.Load)
+    if isinstance(parent, ast.Attribute):
+        call = parents.get(parent)
+        return parent.attr in READ_METHODS and isinstance(call, ast.Call) and call.func is parent
+    if isinstance(parent, (ast.For, ast.AsyncFor, ast.comprehension)):
+        return parent.iter is node
+    if isinstance(parent, ast.Call):
+        return node in parent.args and dotted(parent.func) in READ_CALLS
+    return isinstance(parent, (ast.Compare, ast.BinOp, ast.FormattedValue))
+
+
+def module_state(tree):
+    """Module-level names whose value may differ from one call to the next."""
+    kinds, changing = {}, set()
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            continue
+        if isinstance(node, (ast.Assign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            kind = kind_of(node.value, kinds)
+            for target in targets:
+                for name in ast.walk(target):
+                    if isinstance(name, ast.Name) and isinstance(name.ctx, ast.Store):
+                        kinds[name.id] = kind
+        else:  # bound inside a loop or an if block: the value is not written out
+            for name in ast.walk(node):
+                if isinstance(name, ast.Name) and isinstance(name.ctx, ast.Store):
+                    kinds[name.id] = None
+    changing.update(name for name, kind in kinds.items() if kind is None)
+    parents = {child: node for node in ast.walk(tree) for child in ast.iter_child_nodes(node)}
     for fn in ast.walk(tree):
         if not isinstance(fn, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
             continue
         for node in ast.walk(fn):
-            target = None
             if isinstance(node, ast.Global):
-                changed.update(node.names)
-            elif isinstance(node, (ast.Subscript, ast.Attribute)) and not isinstance(node.ctx, ast.Load):
-                target = node.value
-            elif isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr in MUTATORS:
-                target = node.func.value
-            while isinstance(target, (ast.Subscript, ast.Attribute)):
-                target = target.value
-            if isinstance(target, ast.Name):
-                changed.add(target.id)
-    return changed
+                changing.update(node.names)
+            elif isinstance(node, ast.Name) and kinds.get(node.id) == "flat" and not only_reads(node, parents):
+                changing.add(node.id)
+    return changing
 
 
 def analyze(path):
     tree = ast.parse(Path(path).read_text(encoding="utf-8"), filename=path)
-    module_names, aliases, state_bindings = set(), {}, set()
-    changed, not_data = changed_names(tree), set()
+    module_names, aliases, state_bindings = module_state(tree), {}, set()
     for node in tree.body:
-        if isinstance(node, (ast.Assign, ast.AnnAssign)):
-            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-            names = {n.id for target in targets for n in ast.walk(target) if isinstance(n, ast.Name)}
-            module_names.update(names)
-            if not is_data(node.value):
-                not_data.update(names)
-        elif isinstance(node, ast.Import):
+        if isinstance(node, ast.Import):
             for item in node.names:
                 aliases[item.asname or item.name.split(".")[0]] = item.name if item.asname else item.name.split(".")[0]
         elif isinstance(node, ast.ImportFrom):
@@ -72,8 +124,6 @@ def analyze(path):
                 aliases[binding] = imported
                 if (node.module or "").endswith(".globals") or item.name in {"current_app", "request", "session", "g"}:
                     state_bindings.add(binding)
-    # Names bound any other way (loops, if blocks) are not collected above, as before.
-    module_names = {name for name in module_names if name in changed or name in not_data}
     functions, methods = [], set()
 
     def collect(body, prefix=""):
@@ -88,6 +138,7 @@ def analyze(path):
     print(f"Functions in {path}:")
     if not functions:
         print("  (no top-level functions found)")
+    found = {}
     for qualified_name, fn in functions:
         reasons, local_names = set(), {a.arg for a in fn.args.posonlyargs + fn.args.args + fn.args.kwonlyargs}
         if fn.args.vararg:
@@ -120,8 +171,20 @@ def analyze(path):
                     reasons.add("network")
                 if resolved in ("time.time", "time.time_ns", "time.monotonic", "time.perf_counter") or resolved.endswith((".now", ".today", ".utcnow")):
                     reasons.add("clock")
+        found[qualified_name] = reasons
+    # A function that calls another one in this file needs whatever that one needs.
+    calls = {name: {n.id for n in ast.walk(fn) if isinstance(n, ast.Name) and n.id in found} for name, fn in functions}
+    grew = True
+    while grew:
+        grew = False
+        for name, reasons in found.items():
+            for other in calls[name]:
+                extra = found[other] - reasons - {"class method"}
+                reasons.update(extra)
+                grew = grew or bool(extra)
+    for name, reasons in found.items():
         status = "migratable" if not reasons else "not migratable yet: " + ", ".join(sorted(reasons))
-        print(f"  {qualified_name}: {status}")
+        print(f"  {name}: {status}")
 
 
 def main():

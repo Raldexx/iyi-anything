@@ -86,7 +86,7 @@ does this still fails `gate`, so recorded inputs must really be handled.
 
 | Trap | What happens | What to do |
 |---|---|---|
-| `upcase` | changes ASCII letters only: `"ığ straße"` gives `"ığ STRAßE"` | map other letters yourself |
+| `upcase` | changes ASCII letters only: `"ığ straße"` gives `"ığ STRAßE"` | `import std/unicode::{Unicode}` and use `Unicode.upcase`, `Unicode.downcase` or `Unicode.capitalize`; its Unicode version may be newer than the original's, so rare letters can differ |
 | `//` and `%` | round toward zero: `-7 // 2` is `-3`, `-7 % 3` is `-1`. Same as JavaScript, **not** Python (`-4`, `2`) | for Python, correct the result when the signs differ |
 | integer size | a plain literal is 32-bit; overflow panics | use `_i64` literals; Python integers can be larger still |
 | `as_i64?` | returns `nil` for `2.0` | for JavaScript numbers use `as_f?`, which also accepts `2` |

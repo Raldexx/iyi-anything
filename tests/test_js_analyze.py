@@ -86,3 +86,24 @@ def test_edge_cases_read_parenthesized_union_arrays(tmp_path):
     assert result.returncode == 0, result.stderr
     firsts = [entry["args"][0] for entry in json.loads(result.stdout)]
     assert [1] in firsts and ["a"] in firsts and [] in firsts
+
+
+def test_analyze_allows_top_level_data_that_no_function_changes(tmp_path):
+    source = ("var UNITS = { kb: 1 << 10, tb: Math.pow(1024, 4) }\n"
+              "let PATTERN = /(\\d+)/\n"
+              "var count = 0\nvar seen = []\nvar table = { a: 1 }\nvar sticky = /a/g\nvar later\n"
+              "var rng = new Random()\n"
+              "function read(a) { return UNITS.kb * a + PATTERN.exec(a).length }\n"
+              "function bump() { count++; return count }\n"
+              "function keep(a) { seen.push(a); return a }\n"
+              "function drop() { delete table.a; return 1 }\n"
+              "function assign(a) { Object.assign(table, a); return a }\n"
+              "function match(a) { return sticky.test(a) }\n"
+              "function empty() { return later }\n"
+              "function random() { return rng.next() }\n"
+              "module.exports = { read, bump, keep, drop, assign, match, empty, random }\n")
+    result = tool("analyze.mjs", tmp_path, "m.cjs", source)
+    report = dict(line.split(": ", 1) for line in result.stdout.splitlines())
+    assert report["read"] == "migratable", report
+    for name in ("bump", "keep", "drop", "assign", "match", "empty", "random"):
+        assert "global state" in report[name], (name, report)

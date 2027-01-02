@@ -325,3 +325,24 @@ def test_hidden_inputs_do_not_invent_element_types():
     assert record.perturb([None]) is None
     hidden = record.hidden_inputs(recorded({"args": [[]]}, {"args": [[1.5, 2.5]]}), 20)
     assert all(isinstance(item, float) for entry in hidden for item in entry["args"][0])
+
+
+def test_analyze_allows_module_data_that_no_function_changes(tmp_path, capsys):
+    analyzer = load_module("analyze_adapter", ROOT / "src/adapter/python/analyze.py")
+    module = tmp_path / "m.py"
+    module.write_text(
+        "import re, random\n"
+        "NAMES = ['B', 'K']\nSIZES = list(zip((1, 1024), NAMES))\nSUFFIX = {'1': 'st'}\n"
+        "PATTERN = re.compile('a+')\nCOUNT = 0\nSEEN = []\nTABLE = {}\nRNG = random.Random()\n"
+        "def read(a):\n    return SIZES[0], SUFFIX.get(a), PATTERN.sub('', a)\n"
+        "def bump():\n    global COUNT\n    COUNT += 1\n"
+        "def keep(a):\n    SEEN.append(a)\n"
+        "def store(a):\n    TABLE[a] = 1\n"
+        "def seen():\n    return SEEN\n"
+        "def roll():\n    return RNG.random()\n",
+        encoding="utf-8")
+    analyzer.analyze(str(module))
+    report = dict(line.strip().split(": ", 1) for line in capsys.readouterr().out.splitlines()[1:])
+    assert report["read"] == "migratable", report
+    for name in ("bump", "keep", "store", "seen", "roll"):
+        assert "global state" in report[name], (name, report)

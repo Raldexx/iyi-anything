@@ -18,6 +18,36 @@ function declared(pattern, into) {
   walk(pattern, (node) => { if (node.type === "Identifier") into.add(node.name); });
 }
 
+// Top-level data is safe to read when its value is written out and no function changes it.
+function isData(init) {
+  let data = Boolean(init);
+  walk(init ?? {}, (node) => {
+    if (node.type === "NewExpression" || (node.type === "CallExpression" && node.callee.object?.name !== "Math")) data = false;
+  });
+  return data;
+}
+
+function changedNames(tree, statefulPatterns) {
+  const changed = new Set();
+  const add = (node) => { if (base(node)?.type === "Identifier") changed.add(base(node).name); };
+  walk(tree, (fn) => {
+    if (!/Function/.test(fn.type)) return;
+    walk(fn.body, (node) => {
+      if (node.type === "AssignmentExpression") walk(node.left, add);
+      if (node.type === "UpdateExpression") add(node.argument);
+      if (node.type === "UnaryExpression" && node.operator === "delete") add(node.argument);
+      if (node.type === "ForOfStatement" || node.type === "ForInStatement") add(node.left);
+      if (node.type !== "CallExpression" || node.callee.type !== "MemberExpression") return;
+      const { object, property } = node.callee;
+      if (MUTATORS.has(property.name)) add(object);
+      if (object.name === "Object" && property.name === "assign") add(node.arguments[0]);
+      // A /g or /y pattern remembers where it stopped.
+      if ((property.name === "test" || property.name === "exec") && statefulPatterns.has(object.name)) add(object);
+    });
+  });
+  return changed;
+}
+
 function reasonsFor(fn, imports, changing) {
   const reasons = new Set();
   const locals = new Set();
@@ -59,7 +89,9 @@ function reasonsFor(fn, imports, changing) {
 
 export function analyze(tree) {
   const imports = new Map();
-  const changing = new Set();  // top-level let and var
+  const changing = new Set();  // top-level let and var that may not stay the same
+  const data = new Set();
+  const statefulPatterns = new Set();
   const exported = new Set();
   const functions = [];
   const add = (name, node, declaration) => functions.push({ name, node, declaration });
@@ -81,7 +113,10 @@ export function analyze(tree) {
     if (statement.type === "VariableDeclaration") {
       for (const item of statement.declarations) {
         if (/Function/.test(item.init?.type ?? "")) add(item.id.name, item.init, false);
-        else if (statement.kind !== "const") declared(item.id, changing);
+        else {
+          if (/[gy]/.test(item.init?.regex?.flags ?? "")) statefulPatterns.add(item.id.name);
+          if (statement.kind !== "const") declared(item.id, isData(item.init) ? data : changing);
+        }
       }
     }
   }
@@ -96,6 +131,9 @@ export function analyze(tree) {
     else node.right.properties?.forEach((item) => exported.add(item.value?.name));
     if (target) exported.add(node.left.property.name);
   });
+
+  const changed = changedNames(tree, statefulPatterns);
+  for (const name of data) if (changed.has(name) || exported.has(name)) changing.add(name);
 
   return functions.map(({ name, node, declaration }) => {
     const reasons = reasonsFor(node, imports, changing);

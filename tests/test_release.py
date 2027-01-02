@@ -40,6 +40,6 @@ def test_the_package_runs_from_another_folder(tmp_path):
     tool = folder / TOOL.name
     os.chmod(tool, 0o755)
     result = run("--version", tool=tool, cwd=tmp_path)
-    assert "1.0.0-rc1" in result.stdout and "başka klasör" in result.stdout, result.stdout + result.stderr
+    assert "1.0.0" in result.stdout and "başka klasör" in result.stdout, result.stdout + result.stderr
     (tmp_path / "m.py").write_text("def twice(x: int):\n    return x * 2\n", encoding="utf-8")
     assert "twice: migratable" in run("analyze", "m.py", tool=tool, cwd=tmp_path).stdout

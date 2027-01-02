@@ -48,7 +48,7 @@ def call(params):
 def answer(method, params):
     if method == "initialize":
         return {"protocolVersion": params.get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}},
-                "serverInfo": {"name": "iyi-anything", "version": "1.0.0-rc1"}}
+                "serverInfo": {"name": "iyi-anything", "version": "1.0.0"}}
     if method == "ping":
         return {}
     if method == "tools/list":

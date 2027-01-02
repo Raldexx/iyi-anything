@@ -7,7 +7,7 @@ import std/env::{ENV}
 import std/process::{Process, ProcessResult, ProcessError}
 import src/home::{tool_home}
 
-VERSION = "1.0.0-rc1"
+VERSION = "1.0.0"
 ROOT    = tool_home(__DIR__ + "/..")
 
 # The folder that holds the tool's own files.

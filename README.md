@@ -1,4 +1,4 @@
-# iyi-anything 1.0.0-rc1
+# iyi-anything 1.0.0
 
 Answers the question: "Does it behave the same as before?" when porting a command-line program to iyi.
 

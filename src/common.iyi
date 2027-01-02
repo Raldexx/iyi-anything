@@ -1,0 +1,63 @@
+# Small helpers shared by the commands.
+module src/common
+
+import std/dir::{Dir}
+import std/random::{Random}
+import std/env::{ENV}
+import std/process::{Process, ProcessResult, ProcessError}
+import src/home::{tool_home}
+
+VERSION = "1.0.0-rc1"
+ROOT    = tool_home(__DIR__ + "/..")
+
+# The folder that holds the tool's own files.
+pub def root : String
+  ROOT
+end
+
+pub def version : String
+  VERSION
+end
+
+pub def fail(message : String) : NoReturn
+  STDERR.puts "error: #{message}"
+  exit 2
+end
+
+pub def lines_of(path : String) : Array(String)
+  fail("#{path} not found") unless File.exists?(path)
+  File.read(path).split('\n').select { |l| !l.strip.empty? }
+end
+
+# Because the program runs in a temporary directory, existing file paths are converted to absolute paths.
+pub def absolute(word : String) : String
+  return word unless File.exists?(word)
+  return word if word.starts_with?("/") || (word.bytesize > 1 && word[1] == ':')
+  Dir.current + "/" + word
+end
+
+pub def work_dir : String
+  Dir.tempdir + "/iyi-anything-#{Random.new.rand(1000000000)}"
+end
+
+pub def javascript?(path : String) : Bool
+  [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"].any? { |ending| path.ends_with?(ending) }
+end
+
+pub def own_path : String
+  tool = root + "/iyi-anything"
+  tool += ".exe" if !File.exists?(tool)
+  fail("#{tool} not found; build iyi-anything first") unless File.exists?(tool)
+  tool
+end
+
+pub def python_script(arguments : Array(String)) : Int32
+  py = ENV.fetch("PYTHON", "python3")
+  status = Process.run(py, arguments)
+  if status.is_a?(ProcessResult)
+    print status.stdout
+    STDERR.print status.stderr
+    return status.exit_code
+  end
+  fail("could not run '#{py}'; run 'iyi-anything doctor'")
+end

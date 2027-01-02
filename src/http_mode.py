@@ -152,6 +152,7 @@ def record(path, command, seconds, kinds, files):
     for line in lines:
         if line["unstable"]:
             print(f"unstable: {line['request']['name']} (different answers across two runs)")
+    print("note: the recording holds requests and responses as plain text; check it before sharing")
     print(f"{len(lines)} requests recorded, {sum(line['unstable'] for line in lines)} unstable")
     return 0
 
@@ -186,12 +187,12 @@ def replay(command, seconds, files):
     if compared == 0:
         raise ToolError("every request is unstable, nothing was compared")
     print(f"{passed}/{compared} passed, {len(lines) - compared} unstable (not compared)")
-    return 0 if passed == compared else 1
+    return 0 if passed == compared == len(lines) else 1  # unchecked is not passed
 
 
 def main(argv):
-    usage = ("usage: http record <requests.jsonl> [--files folder] [--timeout ms] -- <server>  |  "
-             "http replay [--files folder] [--timeout ms] -- <server>")
+    usage = ("usage: http record <requests.jsonl> [--files folder] [--timeout seconds] -- <server>  |  "
+             "http replay [--files folder] [--timeout seconds] -- <server>")
     try:
         if "--" not in argv:
             raise ToolError(usage)
@@ -200,7 +201,7 @@ def main(argv):
         seconds = 10.0
         if "--timeout" in args:
             place = args.index("--timeout")
-            seconds = int(args[place + 1]) / 1000
+            seconds = int(args[place + 1])
             del args[place:place + 2]
         files = None
         if "--files" in args:

@@ -1,0 +1,52 @@
+# Where the tool's own files are: next to the program that is running. A packaged build runs on
+# machines that do not have the folder it was compiled in.
+@[Unsafe("asks the operating system for the path of the running program")]
+module src/home
+
+{% if flag?(:windows) %}
+  lib LibC
+    fun GetModuleFileNameW(handle : Void*, buffer : UInt16*, size : Int32) : Int32
+  end
+
+  # iyi has no UTF-16 decoder, so read the pairs byte by byte.
+  def executable_path : String?
+    buffer = Pointer(UInt16).malloc(32768_u64)
+    count = LibC.GetModuleFileNameW(Pointer(Void).new(0_u64), buffer, 32768)
+    return nil if count <= 0 || count >= 32768
+    bytes = buffer.as(Pointer(UInt8))
+    path = String.build do |io|
+      i = 0
+      while i < count
+        unit = bytes[i * 2].to_i32 + bytes[i * 2 + 1].to_i32 * 256
+        if unit >= 0xD800 && unit < 0xDC00 && i + 1 < count
+          i += 1
+          low = bytes[i * 2].to_i32 + bytes[i * 2 + 1].to_i32 * 256
+          unit = 0x10000 + (unit - 0xD800) * 0x400 + (low - 0xDC00)
+        end
+        io << unit.chr
+        i += 1
+      end
+    end
+    path.gsub("\\", "/")
+  end
+{% else %}
+  lib LibC
+    fun readlink(path : UInt8*, buffer : UInt8*, size : UInt64) : Int64
+  end
+
+  def executable_path : String?
+    buffer = Pointer(UInt8).malloc(4096_u64)
+    got = LibC.readlink("/proc/self/exe".to_unsafe, buffer, 4096_u64)
+    return nil if got <= 0_i64 || got >= 4096_i64
+    String.new(got.to_i32) { |target| target.copy_from(buffer, got.to_i32) }
+  end
+{% end %}
+
+# The folder of the running program if the tool's files are there, otherwise *fallback*.
+pub def tool_home(fallback : String) : String
+  path = executable_path
+  return fallback if path.nil?
+  parts = path.split('/')
+  folder = parts[0, parts.size - 1].join("/")
+  File.directory?(folder + "/src/adapter") ? folder : fallback
+end

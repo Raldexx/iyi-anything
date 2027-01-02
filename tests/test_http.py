@@ -63,7 +63,7 @@ def test_record_then_replay_the_same_server(tmp_path):
     first = record(tmp_path)
     assert first.returncode == 0 and "5 requests recorded, 1 unstable" in first.stdout, first.stdout + first.stderr
     second = replay(tmp_path, SERVER)
-    assert second.returncode == 0 and "4/4 passed, 1 unstable" in second.stdout, second.stdout + second.stderr
+    assert second.returncode == 1 and "4/4 passed, 1 unstable" in second.stdout, second.stdout + second.stderr
 
 
 @pytest.mark.parametrize("old, new, part", [
@@ -81,7 +81,7 @@ def test_replay_reports_the_difference(tmp_path, old, new, part):
 
 def test_server_that_never_listens_is_an_error(tmp_path):
     record(tmp_path)
-    result = replay(tmp_path, "print('boom'); raise SystemExit(3)\n", "--timeout", "3000")
+    result = replay(tmp_path, "print('boom'); raise SystemExit(3)\n", "--timeout", "3")
     assert result.returncode == 2 and "boom" in result.stderr, result.stdout + result.stderr
 
 
@@ -111,7 +111,7 @@ http.createServer((req, res) => {
 }).listen(process.env.PORT);
 """, encoding="utf-8")
     result = tool(tmp_path, "http", "replay", "--", "node", "port.mjs")
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == 1 and "4/4 passed, 1 unstable" in result.stdout, result.stdout + result.stderr
 
 
 # json-server takes the port as an option and writes to its database file.

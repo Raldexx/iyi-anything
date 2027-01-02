@@ -1,0 +1,51 @@
+# Checks of the installation: 'doctor' and 'selftest'.
+module src/doctor
+
+import std/env::{ENV}
+import std/process::{Process, ProcessResult, ProcessError}
+import src/common::{fail, own_path, root}
+
+pub def selftest : Int32
+  py = ENV.fetch("PYTHON", "python3")
+  tool = own_path
+  status = Process.run(py, [root + "/src/adapter/python/selftest.py", tool])
+  if status.is_a?(ProcessResult)
+    print status.stdout
+    STDERR.print status.stderr
+    return status.exit_code
+  end
+  fail("could not run selftest with '#{py}'")
+end
+
+# One line of the doctor report. Returns false when the program cannot be used.
+pub def check(label : String, program : String, args : Array(String), fix : String, required : Bool) : Bool
+  result = Process.run(program, args)
+  if result.is_a?(ProcessResult)
+    if result.exit_code == 0
+      words = result.stdout.strip
+      words = words.split('\n')[0] unless words.empty?
+      puts "ok       #{label} #{words}"
+      return true
+    end
+  end
+  puts "#{required ? "missing " : "optional"} #{label}: #{fix}"
+  false
+end
+
+pub def doctor : Int32
+  py = ENV.fetch("PYTHON", "python3")
+  node = ENV.fetch("NODE", "node")
+  compiler = check("iyi", ENV.fetch("IYI", "iyi"), ["--version"], "install iyi 0.22.0 or set IYI", true)
+  python = check("Python", py, ["-c", "import sys; print(sys.version.split()[0])"], "install Python 3 or set PYTHON to its full path", true)
+  if python
+    check("pytest", py, ["-c", "import pytest; print(pytest.__version__)"], "only for --from-tests: pip install pytest", false)
+  end
+  if check("Node", node, ["--version"], "only for JavaScript: install Node 22.15 or newer, or set NODE", false)
+    if File.exists?(root + "/node_modules/acorn/package.json")
+      puts "ok       acorn"
+    else
+      puts "optional acorn: only for JavaScript: run 'npm install' in #{root}"
+    end
+  end
+  compiler && python ? 0 : 1
+end

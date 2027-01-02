@@ -1,0 +1,87 @@
+# Command-line cases: 'init', 'record' and 'replay'.
+module src/cases
+
+import std/dir::{Dir}
+import src/normalize::{mask_outcome}
+import src/case::{Case, Recorded, parse_case, parse_recorded, recorded_line}
+import src/runner::{run_case}
+import src/compare::{difference}
+import src/common::{fail, lines_of, work_dir}
+
+FOLDER = ".iyi-anything"
+RECORD = ".iyi-anything/recorded.jsonl"
+SAMPLE = "{\"name\":\"ornek\",\"args\":[\"merhaba\"],\"stdin\":\"\",\"env\":{}}\n"
+
+pub def init : Int32
+  fail("cases.jsonl already exists") if File.exists?("cases.jsonl")
+  File.write("cases.jsonl", SAMPLE)
+  puts "cases.jsonl created"
+  0
+end
+
+pub def record_cases(path : String, command : Array(String), ms : Int32, kinds : Array(String)) : Int32
+  inputs = [] of Case
+  seen = {} of String => Bool
+  lines_of(path).each do |line|
+    c = parse_case(line, false)
+    fail("'#{c.name}' name is used more than once") if seen.has_key?(c.name)
+    seen[c.name] = true
+    inputs << c
+  end
+  fail("no cases found in #{path}") if inputs.empty?
+  work = work_dir
+  saved = [] of String
+  unstable = 0
+  succeeded = false
+  first_error = ""
+  inputs.each do |c|
+    # Run twice: if the result changes, the case is considered unstable.
+    first = run_case(command, c, work, ms)
+    second = run_case(command, c, work, ms)
+    fail("#{c.name}: original program timed out") if first.nil? || second.nil?
+    first = mask_outcome(first, kinds)
+    changed = !(first == mask_outcome(second, kinds))
+    if first.code == 0
+      succeeded = true
+    elsif first_error.empty?
+      first_error = "#{c.name}: exit code #{first.code}\n#{first.stderr}"
+    end
+    if changed
+      unstable += 1
+      puts "unstable: #{c.name} (different results across two runs)"
+    end
+    saved << recorded_line(Recorded.new(c, first, changed, kinds))
+  end
+  # If the command is wrong, every case returns the same error and creates an invalid answer key.
+  fail("original program did not succeed on any case; nothing was recorded\n#{first_error}") unless succeeded
+  Dir.mkdir_p(FOLDER)
+  File.write(RECORD, saved.join("\n") + "\n")
+  puts "note: the recording holds inputs and outputs as plain text; check it before sharing"
+  puts "#{saved.size} cases recorded, #{unstable} unstable"
+  0
+end
+
+pub def replay_cases(command : Array(String), ms : Int32) : Int32
+  fail("no recording found; run 'record' first") unless File.exists?(RECORD)
+  work = work_dir
+  passed = 0
+  compared = 0
+  unstable = 0
+  lines_of(RECORD).each do |line|
+    item = parse_recorded(line)
+    if item.unstable
+      unstable += 1
+    else
+      compared += 1
+      actual = run_case(command, item.input, work, ms)
+      problem = actual.nil? ? "timeout" : difference(item.expected, mask_outcome(actual, item.normalize))
+      if problem.nil?
+        passed += 1
+      else
+        puts "#{item.input.name}: #{problem}"
+      end
+    end
+  end
+  puts "#{passed}/#{compared} passed, #{unstable} unstable (not compared)"
+  passed == compared && unstable == 0 && compared > 0 ? 0 : 1
+end

@@ -1,34 +1,33 @@
-# iyi-anything 0.1: record and compare command-line programs.
+# iyi-anything: reads the command line and hands it to the module that does the work.
 module iyi_anything
 
-import std/dir::{Dir}
-import std/random::{Random}
-import std/env::{ENV}
 import std/json::{Any}
 import std/process::{Process, ProcessResult, ProcessError}
-import src/normalize::{known?, mask_outcome}
-import src/case::{Case, Recorded, parse_case, parse_recorded, recorded_line}
-import src/runner::{run_case}
-import src/compare::{difference}
-import src/cheat::{cheat_reason}
+import src/normalize::{known?}
+import src/common::{fail, absolute, own_path, python_script, root, version}
+import src/cases::{init, record_cases, replay_cases}
+import src/units::{analyze, record_function, bridge_function, replay_function, build_function, switch_command, bench_function}
+import src/gate::{gate_function, enable_function}
+import src/doctor::{selftest, doctor}
 
 USAGE = "Usage:
   iyi-anything init
-  iyi-anything analyze <python-file>
-  iyi-anything record <function> --module <python-file> --inputs <json>
-  iyi-anything record <function> --module <python-file> --edge-cases
-  iyi-anything record <function> --module <python-file> --from-tests -- pytest [pytest arguments]
-  iyi-anything record <function> --module <js-file> --from-tests -- node --test
-  iyi-anything bridge <function> --module <python-file>
+  iyi-anything analyze <module>
+  iyi-anything record <function> --module <module> --inputs <json>
+  iyi-anything record <function> --module <module> --edge-cases
+  iyi-anything record <function> --module <module> --from-tests -- pytest [pytest arguments]
+  iyi-anything record <function> --module <js-module> --from-tests -- node --test
+  iyi-anything bridge <function> --module <module>
   iyi-anything build <function>
   iyi-anything replay <function> --worker <iyi-worker>
   iyi-anything replay <function> --worker <iyi-worker> --case <case-name>
   iyi-anything gate <function> --seal <code>
   iyi-anything selftest
   iyi-anything record <cases.jsonl> --normalize uuid,time -- <original command>
-  iyi-anything http record <requests.jsonl> [--files <folder>] [--normalize uuid,time] [--timeout <ms>] -- <server command>
-  iyi-anything http replay [--files <folder>] [--timeout <ms>] -- <server command>
+  iyi-anything http record <requests.jsonl> [--files <folder>] [--normalize uuid,time] [--timeout SECONDS] -- <server command>
+  iyi-anything http replay [--files <folder>] [--timeout SECONDS] -- <server command>
   iyi-anything doctor
+  iyi-anything --version
   iyi-anything go [--module <file>] -- <python or node program>
   iyi-anything go <function> --module <file> [--inputs <json>] [--seal <code>]
   iyi-anything enable <function> --seal <code> [--shadow]
@@ -39,438 +38,6 @@ USAGE = "Usage:
   iyi-anything replay [--timeout SECONDS] -- <new program>
 add --json to any command for machine-readable output
 exit codes: 0 passed, 1 differences found, 2 tool error"
-
-FOLDER = ".iyi-anything"
-RECORD = ".iyi-anything/recorded.jsonl"
-ROOT   = __DIR__
-SAMPLE = "{\"name\":\"ornek\",\"args\":[\"merhaba\"],\"stdin\":\"\",\"env\":{}}\n"
-
-def fail(message : String) : NoReturn
-  STDERR.puts "error: #{message}"
-  exit 2
-end
-
-def lines_of(path : String) : Array(String)
-  fail("#{path} not found") unless File.exists?(path)
-  File.read(path).split('\n').select { |l| !l.strip.empty? }
-end
-
-# Because the program runs in a temporary directory, existing file paths are converted to absolute paths.
-def absolute(word : String) : String
-  return word unless File.exists?(word)
-  return word if word.starts_with?("/") || (word.bytesize > 1 && word[1] == ':')
-  Dir.current + "/" + word
-end
-
-def work_dir : String
-  Dir.tempdir + "/iyi-anything-#{Random.new.rand(1000000000)}"
-end
-
-def init : Int32
-  fail("cases.jsonl already exists") if File.exists?("cases.jsonl")
-  File.write("cases.jsonl", SAMPLE)
-  puts "cases.jsonl created"
-  0
-end
-
-def javascript?(path : String) : Bool
-  [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"].any? { |ending| path.ends_with?(ending) }
-end
-
-# Returns the path of a file with inputs built from the TypeScript types.
-def javascript_edge_cases(node : String, name : String, module_path : String) : String
-  result = Process.run(node, [ROOT + "/src/adapter/js/edges.mjs", module_path, name])
-  if result.is_a?(ProcessResult)
-    STDERR.print result.stderr
-    fail("could not build edge cases") if result.exit_code != 0
-    Dir.mkdir_p(".iyi-anything")
-    path = ".iyi-anything/edge-inputs.json"
-    File.write(path, result.stdout)
-    return path
-  end
-  fail("could not run '#{node}'")
-end
-
-def analyze(path : String) : Int32
-  fail("#{path} not found") unless File.exists?(path)
-  py = ENV.fetch("PYTHON", "python3")
-  script = ROOT + "/src/adapter/python/analyze.py"
-  if javascript?(path)
-    py = ENV.fetch("NODE", "node")
-    script = ROOT + "/src/adapter/js/analyze.mjs"
-  end
-  result = Process.run(py, [script, path])
-  if result.is_a?(ProcessResult)
-    print result.stdout
-    STDERR.print result.stderr
-    return result.exit_code
-  end
-  if result.is_a?(ProcessError)
-    fail("could not run Python analyzer '#{py}' (error #{result.code}); set PYTHON if needed")
-  end
-  fail("could not run Python analyzer")
-end
-
-def record_function(name : String, module_path : String, inputs : String, from_tests : Bool = false, pytest_args : Array(String) = [] of String, edge_cases : Bool = false) : Int32
-  fail("#{module_path} not found") unless File.exists?(module_path)
-  py = ENV.fetch("PYTHON", "python3")
-  mode = from_tests ? "--from-tests" : (edge_cases ? "--edge-cases" : inputs)
-  args = [ROOT + "/src/adapter/python/record.py", module_path, name, mode]
-  args += pytest_args if from_tests
-  program = py
-  if javascript?(module_path)
-    program = ENV.fetch("NODE", "node")
-    values = edge_cases ? javascript_edge_cases(program, name, module_path) : inputs
-    values = mode if from_tests
-    args = [ROOT + "/src/adapter/js/record.mjs", module_path, name, values]
-    args += pytest_args if from_tests
-  end
-  result = Process.run(program, args)
-  if result.is_a?(ProcessResult)
-    STDERR.print result.stderr
-    fail("function recording failed") unless result.exit_code == 0
-    Dir.mkdir_p(".iyi-anything/units/#{name}")
-    cases_path = ".iyi-anything/units/#{name}/cases.jsonl"
-    metadata_path = ".iyi-anything/units/#{name}/recorded-from.json"
-    File.write(cases_path, result.stdout)
-    metadata = Process.run(py, [ROOT + "/src/adapter/python/fingerprint.py", "write", module_path, cases_path, metadata_path])
-    if metadata.is_a?(ProcessResult)
-      print metadata.stdout
-      STDERR.print metadata.stderr
-      fail("could not save recording fingerprints") unless metadata.exit_code == 0
-    elsif metadata.is_a?(ProcessError)
-      fail("could not save recording fingerprints with '#{py}' (error #{metadata.code})")
-    else
-      fail("could not save recording fingerprints")
-    end
-    puts "#{result.stdout.lines.size} cases recorded for #{name}"
-    return 0
-  end
-  if result.is_a?(ProcessError)
-    fail("could not run recorder '#{program}' (error #{result.code}); set PYTHON or NODE if needed")
-  end
-  fail("could not run recorder")
-end
-
-def bridge_function(name : String, module_path : String) : Int32
-  fail("#{module_path} not found") unless File.exists?(module_path)
-  fail("invalid function name") if name.empty? || name.includes?("/") || name.includes?("\\") || name == "." || name == ".."
-  py = ENV.fetch("PYTHON", "python3")
-  output = "iyi/#{name}"
-  program = py
-  script = ROOT + "/src/adapter/python/bridge.py"
-  if javascript?(module_path)
-    program = ENV.fetch("NODE", "node")
-    script = ROOT + "/src/adapter/js/bridge.mjs"
-  end
-  result = Process.run(program, [script, module_path, name, output])
-  if result.is_a?(ProcessResult)
-    print result.stdout
-    STDERR.print result.stderr
-    return result.exit_code
-  end
-  if result.is_a?(ProcessError)
-    fail("could not run bridge generator '#{program}' (error #{result.code}); set PYTHON or NODE if needed")
-  end
-  fail("could not run bridge generator")
-end
-
-def resolve_worker(worker : String) : String
-  File.exists?(worker) ? worker : (File.exists?(worker + ".exe") ? worker + ".exe" : worker)
-end
-
-def replay_function(name : String, worker : String, case_name : String? = nil) : Int32
-  resolved_worker = resolve_worker(worker)
-  fail("#{worker} not found") unless File.exists?(resolved_worker)
-  cases = ".iyi-anything/units/#{name}/cases.jsonl"
-  fail("no function recording found; run 'record #{name}' first") unless File.exists?(cases)
-  py = ENV.fetch("PYTHON", "python3")
-  args = [ROOT + "/src/adapter/python/replay.py", absolute(resolved_worker), cases]
-  args += ["--case", case_name] if !case_name.nil?
-  result = Process.run(py, args)
-  if result.is_a?(ProcessResult)
-    print result.stdout
-    STDERR.print result.stderr
-    return result.exit_code
-  end
-  if result.is_a?(ProcessError)
-    fail("could not run Python replay adapter '#{py}' (error #{result.code}); set PYTHON if needed")
-  end
-  fail("could not run Python replay adapter")
-end
-
-def build_function(name : String) : Int32
-  source = "iyi/#{name}/#{name}.iyi"
-  output = "iyi/#{name}/#{name}"
-  fail("#{source} not found; run 'bridge #{name}' first") unless File.exists?(source)
-  compiler = ENV.fetch("IYI", "iyi")
-  checked = Process.run(compiler, ["check", "-f", "json", source])
-  if checked.is_a?(ProcessResult)
-    print checked.stdout
-    STDERR.print checked.stderr
-    return 1 unless checked.exit_code == 0
-  elsif checked.is_a?(ProcessError)
-    fail("could not run iyi checker '#{compiler}' (error #{checked.code}); set IYI if needed")
-  else
-    fail("could not run iyi checker")
-  end
-  built = Process.run(compiler, ["build", source, "-o", output])
-  if built.is_a?(ProcessResult)
-    print built.stdout
-    STDERR.print built.stderr
-    return built.exit_code
-  end
-  if built.is_a?(ProcessError)
-    fail("could not run iyi builder '#{compiler}' (error #{built.code}); set IYI if needed")
-  end
-  fail("could not run iyi builder")
-end
-
-def gate_step(label : String, compiler : String, args : Array(String)) : Int32
-  puts "gate: #{label}"
-  result = Process.run(compiler, args)
-  if result.is_a?(ProcessResult)
-    print result.stdout
-    STDERR.print result.stderr
-    return result.exit_code
-  end
-  if result.is_a?(ProcessError)
-    fail("could not run gate step '#{label}' with '#{compiler}' (error #{result.code})")
-  end
-  fail("could not run gate step '#{label}'")
-end
-
-def verify_recording(py : String, name : String, cases : String, seal : String) : Bool
-  verified = Process.run(py, [ROOT + "/src/adapter/python/fingerprint.py", "verify-unit", "iyi/#{name}/unit.json", cases, ".iyi-anything/units/#{name}/recorded-from.json", seal])
-  if verified.is_a?(ProcessResult)
-    print verified.stdout
-    STDERR.print verified.stderr
-    return verified.exit_code == 0
-  end
-  if verified.is_a?(ProcessError)
-    fail("could not verify recording integrity with '#{py}' (error #{verified.code})")
-  end
-  fail("could not verify recording integrity")
-end
-
-def gate_function(name : String, seal : String) : Int32
-  source = "iyi/#{name}/#{name}.iyi"
-  worker = "iyi/#{name}/#{name}"
-  cases = ".iyi-anything/units/#{name}/cases.jsonl"
-  fail("#{source} not found; run 'bridge #{name}' first") unless File.exists?(source)
-  fail("no function recording found; run 'record #{name}' first") unless File.exists?(cases)
-  py = ENV.fetch("PYTHON", "python3")
-  if !verify_recording(py, name, cases, seal)
-    puts "gate failed: recording integrity"
-    return 1
-  end
-  if File.read(source).includes?("TODO: migrate #{name}")
-    puts "gate failed: unfinished migration skeleton"
-    return 1
-  end
-  # Before any compiler step: macros run at compile time.
-  reason = cheat_reason(File.read(source))
-  if !reason.nil?
-    puts "gate failed: cheat detection, #{reason}"
-    return 1
-  end
-  compiler = ENV.fetch("IYI", "iyi")
-  steps = [
-    {"type check", ["check", "-f", "json", source]},
-    {"static analysis", ["vet", source]},
-    {"format", ["fmt", "--check", source]},
-    {"iyi tests", ["test"]},
-  ]
-  steps.each do |step|
-    code = gate_step(step[0], compiler, step[1])
-    if code != 0
-      puts "gate failed: #{step[0]} (exit #{code})"
-      return 1
-    end
-  end
-  code = build_function(name)
-  return 1 if code != 0
-  code = replay_function(name, worker)
-  return 1 if code != 0
-  hidden = Process.run(py, [ROOT + "/src/adapter/python/hidden.py", "iyi/#{name}/unit.json", cases, "20", absolute(resolve_worker(worker))])
-  if hidden.is_a?(ProcessResult)
-    print hidden.stdout
-    STDERR.print hidden.stderr
-    if hidden.exit_code != 0
-      puts "gate failed: hidden cases"
-      return 1
-    end
-  elsif hidden.is_a?(ProcessError)
-    fail("could not run hidden cases with '#{py}' (error #{hidden.code})")
-  else
-    fail("could not run hidden cases")
-  end
-  # Tests and the worker ran project code since the first check.
-  if !verify_recording(py, name, cases, seal)
-    puts "gate failed: recording changed during the gate"
-    return 1
-  end
-  puts "gate passed: #{name}"
-  0
-end
-
-def record_cases(path : String, command : Array(String), ms : Int32, kinds : Array(String)) : Int32
-  inputs = [] of Case
-  seen = {} of String => Bool
-  lines_of(path).each do |line|
-    c = parse_case(line, false)
-    fail("'#{c.name}' name is used more than once") if seen.has_key?(c.name)
-    seen[c.name] = true
-    inputs << c
-  end
-  fail("no cases found in #{path}") if inputs.empty?
-  work = work_dir
-  saved = [] of String
-  unstable = 0
-  succeeded = false
-  first_error = ""
-  inputs.each do |c|
-    # Run twice: if the result changes, the case is considered unstable.
-    first = run_case(command, c, work, ms)
-    second = run_case(command, c, work, ms)
-    fail("#{c.name}: original program timed out") if first.nil? || second.nil?
-    first = mask_outcome(first, kinds)
-    changed = !(first == mask_outcome(second, kinds))
-    if first.code == 0
-      succeeded = true
-    elsif first_error.empty?
-      first_error = "#{c.name}: exit code #{first.code}\n#{first.stderr}"
-    end
-    if changed
-      unstable += 1
-      puts "unstable: #{c.name} (different results across two runs)"
-    end
-    saved << recorded_line(Recorded.new(c, first, changed, kinds))
-  end
-  # If the command is wrong, every case returns the same error and creates an invalid answer key.
-  fail("original program did not succeed on any case; nothing was recorded\n#{first_error}") unless succeeded
-  Dir.mkdir_p(FOLDER)
-  File.write(RECORD, saved.join("\n") + "\n")
-  puts "#{saved.size} cases recorded, #{unstable} unstable"
-  0
-end
-
-def replay_cases(command : Array(String), ms : Int32) : Int32
-  fail("no recording found; run 'record' first") unless File.exists?(RECORD)
-  work = work_dir
-  passed = 0
-  compared = 0
-  unstable = 0
-  lines_of(RECORD).each do |line|
-    item = parse_recorded(line)
-    if item.unstable
-      unstable += 1
-    else
-      compared += 1
-      actual = run_case(command, item.input, work, ms)
-      problem = actual.nil? ? "timeout" : difference(item.expected, mask_outcome(actual, item.normalize))
-      if problem.nil?
-        passed += 1
-      else
-        puts "#{item.input.name}: #{problem}"
-      end
-    end
-  end
-  puts "#{passed}/#{compared} passed, #{unstable} unstable (not compared)"
-  passed == compared && unstable == 0 && compared > 0 ? 0 : 1
-end
-
-def switch_command(arguments : Array(String)) : Int32
-  py = ENV.fetch("PYTHON", "python3")
-  status = Process.run(py, [ROOT + "/src/adapter/python/switch.py"] + arguments)
-  if status.is_a?(ProcessResult)
-    print status.stdout
-    STDERR.print status.stderr
-    return status.exit_code
-  end
-  fail("could not run '#{py}'")
-end
-
-# Only a migration that passes the gate right now can be switched on.
-def enable_function(name : String, seal : String, mode : String) : Int32
-  code = gate_function(name, seal)
-  return code if code != 0
-  switch_command(["enable", name, mode])
-end
-
-def bench_function(name : String) : Int32
-  py = ENV.fetch("PYTHON", "python3")
-  status = Process.run(py, [ROOT + "/src/adapter/python/bench.py", name])
-  if status.is_a?(ProcessResult)
-    print status.stdout
-    STDERR.print status.stderr
-    return status.exit_code
-  end
-  fail("could not run '#{py}'")
-end
-
-def own_path : String
-  tool = ROOT + "/iyi-anything"
-  tool += ".exe" if !File.exists?(tool)
-  fail("#{tool} not found; build iyi-anything first") unless File.exists?(tool)
-  tool
-end
-
-def selftest : Int32
-  py = ENV.fetch("PYTHON", "python3")
-  tool = own_path
-  status = Process.run(py, [ROOT + "/src/adapter/python/selftest.py", tool])
-  if status.is_a?(ProcessResult)
-    print status.stdout
-    STDERR.print status.stderr
-    return status.exit_code
-  end
-  fail("could not run selftest with '#{py}'")
-end
-
-# One line of the doctor report. Returns false when the program cannot be used.
-def check(label : String, program : String, args : Array(String), fix : String, required : Bool) : Bool
-  result = Process.run(program, args)
-  if result.is_a?(ProcessResult)
-    if result.exit_code == 0
-      words = result.stdout.strip
-      words = words.split('\n')[0] unless words.empty?
-      puts "ok       #{label} #{words}"
-      return true
-    end
-  end
-  puts "#{required ? "missing " : "optional"} #{label}: #{fix}"
-  false
-end
-
-def doctor : Int32
-  py = ENV.fetch("PYTHON", "python3")
-  node = ENV.fetch("NODE", "node")
-  compiler = check("iyi", ENV.fetch("IYI", "iyi"), ["--version"], "install iyi 0.22.0 or set IYI", true)
-  python = check("Python", py, ["-c", "import sys; print(sys.version.split()[0])"], "install Python 3 or set PYTHON to its full path", true)
-  if python
-    check("pytest", py, ["-c", "import pytest; print(pytest.__version__)"], "only for --from-tests: pip install pytest", false)
-  end
-  if check("Node", node, ["--version"], "only for JavaScript: install Node 22.15 or newer, or set NODE", false)
-    if File.exists?(ROOT + "/node_modules/acorn/package.json")
-      puts "ok       acorn"
-    else
-      puts "optional acorn: only for JavaScript: run 'npm install' in #{ROOT}"
-    end
-  end
-  compiler && python ? 0 : 1
-end
-
-def python_script(arguments : Array(String)) : Int32
-  py = ENV.fetch("PYTHON", "python3")
-  status = Process.run(py, arguments)
-  if status.is_a?(ProcessResult)
-    print status.stdout
-    STDERR.print status.stderr
-    return status.exit_code
-  end
-  fail("could not run '#{py}'; run 'iyi-anything doctor'")
-end
 
 # Runs the same command again and wraps what it printed, so every command has one JSON form.
 def json_command(arguments : Array(String)) : Int32
@@ -494,6 +61,15 @@ def json_command(arguments : Array(String)) : Int32
 end
 
 def main(argv : Array(String)) : Int32
+  if argv.size == 1 && (argv[0] == "--help" || argv[0] == "-h")
+    puts USAGE
+    return 0
+  end
+  if argv.size == 1 && argv[0] == "--version"
+    puts "iyi-anything #{version}"
+    puts "files: #{root}"
+    return 0
+  end
   # --json after "--" belongs to the program being run, not to this tool.
   stop = argv.index("--") || argv.size
   flag = argv.index("--json")
@@ -501,8 +77,8 @@ def main(argv : Array(String)) : Int32
     return json_command(argv[0, flag] + argv[flag + 1, argv.size - flag - 1]) if flag < stop
   end
   return doctor if argv.size == 1 && argv[0] == "doctor"
-  return python_script([ROOT + "/src/go.py", own_path] + argv[1, argv.size - 1]) if argv.size >= 2 && argv[0] == "go"
-  return python_script([ROOT + "/src/http_mode.py"] + argv[1, argv.size - 1]) if argv.size >= 2 && argv[0] == "http"
+  return python_script([root + "/src/go.py", own_path] + argv[1, argv.size - 1]) if argv.size >= 2 && argv[0] == "go"
+  return python_script([root + "/src/http_mode.py"] + argv[1, argv.size - 1]) if argv.size >= 2 && argv[0] == "http"
   return selftest if argv.size == 1 && argv[0] == "selftest"
   return bench_function(argv[1]) if argv.size == 2 && argv[0] == "bench"
   return switch_command(argv) if argv.size == 2 && (argv[0] == "disable" || argv[0] == "status")

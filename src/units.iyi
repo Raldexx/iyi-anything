@@ -1,0 +1,178 @@
+# One function: analyze, record, bridge, build, replay, switch and bench.
+module src/units
+
+import std/dir::{Dir}
+import std/env::{ENV}
+import std/process::{Process, ProcessResult, ProcessError}
+import src/common::{fail, absolute, javascript?, root}
+
+# Returns the path of a file with inputs built from the TypeScript types.
+pub def javascript_edge_cases(node : String, name : String, module_path : String) : String
+  result = Process.run(node, [root + "/src/adapter/js/edges.mjs", module_path, name])
+  if result.is_a?(ProcessResult)
+    STDERR.print result.stderr
+    fail("could not build edge cases") if result.exit_code != 0
+    Dir.mkdir_p(".iyi-anything")
+    path = ".iyi-anything/edge-inputs.json"
+    File.write(path, result.stdout)
+    return path
+  end
+  fail("could not run '#{node}'")
+end
+
+pub def analyze(path : String) : Int32
+  fail("#{path} not found") unless File.exists?(path)
+  py = ENV.fetch("PYTHON", "python3")
+  script = root + "/src/adapter/python/analyze.py"
+  if javascript?(path)
+    py = ENV.fetch("NODE", "node")
+    script = root + "/src/adapter/js/analyze.mjs"
+  end
+  result = Process.run(py, [script, path])
+  if result.is_a?(ProcessResult)
+    print result.stdout
+    STDERR.print result.stderr
+    return result.exit_code
+  end
+  if result.is_a?(ProcessError)
+    fail("could not run Python analyzer '#{py}' (error #{result.code}); set PYTHON if needed")
+  end
+  fail("could not run Python analyzer")
+end
+
+pub def record_function(name : String, module_path : String, inputs : String, from_tests : Bool = false, pytest_args : Array(String) = [] of String, edge_cases : Bool = false) : Int32
+  fail("#{module_path} not found") unless File.exists?(module_path)
+  py = ENV.fetch("PYTHON", "python3")
+  mode = from_tests ? "--from-tests" : (edge_cases ? "--edge-cases" : inputs)
+  args = [root + "/src/adapter/python/record.py", module_path, name, mode]
+  args += pytest_args if from_tests
+  program = py
+  if javascript?(module_path)
+    program = ENV.fetch("NODE", "node")
+    values = edge_cases ? javascript_edge_cases(program, name, module_path) : inputs
+    values = mode if from_tests
+    args = [root + "/src/adapter/js/record.mjs", module_path, name, values]
+    args += pytest_args if from_tests
+  end
+  result = Process.run(program, args)
+  if result.is_a?(ProcessResult)
+    STDERR.print result.stderr
+    fail("function recording failed") unless result.exit_code == 0
+    Dir.mkdir_p(".iyi-anything/units/#{name}")
+    cases_path = ".iyi-anything/units/#{name}/cases.jsonl"
+    metadata_path = ".iyi-anything/units/#{name}/recorded-from.json"
+    File.write(cases_path, result.stdout)
+    metadata = Process.run(py, [root + "/src/adapter/python/fingerprint.py", "write", module_path, cases_path, metadata_path])
+    if metadata.is_a?(ProcessResult)
+      print metadata.stdout
+      STDERR.print metadata.stderr
+      fail("could not save recording fingerprints") unless metadata.exit_code == 0
+    elsif metadata.is_a?(ProcessError)
+      fail("could not save recording fingerprints with '#{py}' (error #{metadata.code})")
+    else
+      fail("could not save recording fingerprints")
+    end
+    puts "#{result.stdout.lines.size} cases recorded for #{name}"
+    return 0
+  end
+  if result.is_a?(ProcessError)
+    fail("could not run recorder '#{program}' (error #{result.code}); set PYTHON or NODE if needed")
+  end
+  fail("could not run recorder")
+end
+
+pub def bridge_function(name : String, module_path : String) : Int32
+  fail("#{module_path} not found") unless File.exists?(module_path)
+  fail("invalid function name") if name.empty? || name.includes?("/") || name.includes?("\\") || name == "." || name == ".."
+  py = ENV.fetch("PYTHON", "python3")
+  output = "iyi/#{name}"
+  program = py
+  script = root + "/src/adapter/python/bridge.py"
+  if javascript?(module_path)
+    program = ENV.fetch("NODE", "node")
+    script = root + "/src/adapter/js/bridge.mjs"
+  end
+  result = Process.run(program, [script, module_path, name, output])
+  if result.is_a?(ProcessResult)
+    print result.stdout
+    STDERR.print result.stderr
+    return result.exit_code
+  end
+  if result.is_a?(ProcessError)
+    fail("could not run bridge generator '#{program}' (error #{result.code}); set PYTHON or NODE if needed")
+  end
+  fail("could not run bridge generator")
+end
+
+pub def resolve_worker(worker : String) : String
+  File.exists?(worker) ? worker : (File.exists?(worker + ".exe") ? worker + ".exe" : worker)
+end
+
+pub def replay_function(name : String, worker : String, case_name : String? = nil) : Int32
+  resolved_worker = resolve_worker(worker)
+  fail("#{worker} not found") unless File.exists?(resolved_worker)
+  cases = ".iyi-anything/units/#{name}/cases.jsonl"
+  fail("no function recording found; run 'record #{name}' first") unless File.exists?(cases)
+  py = ENV.fetch("PYTHON", "python3")
+  args = [root + "/src/adapter/python/replay.py", absolute(resolved_worker), cases]
+  args += ["--case", case_name] if !case_name.nil?
+  result = Process.run(py, args)
+  if result.is_a?(ProcessResult)
+    print result.stdout
+    STDERR.print result.stderr
+    return result.exit_code
+  end
+  if result.is_a?(ProcessError)
+    fail("could not run Python replay adapter '#{py}' (error #{result.code}); set PYTHON if needed")
+  end
+  fail("could not run Python replay adapter")
+end
+
+pub def build_function(name : String) : Int32
+  source = "iyi/#{name}/#{name}.iyi"
+  output = "iyi/#{name}/#{name}"
+  fail("#{source} not found; run 'bridge #{name}' first") unless File.exists?(source)
+  compiler = ENV.fetch("IYI", "iyi")
+  checked = Process.run(compiler, ["check", "-f", "json", source])
+  if checked.is_a?(ProcessResult)
+    print checked.stdout
+    STDERR.print checked.stderr
+    return 1 unless checked.exit_code == 0
+  elsif checked.is_a?(ProcessError)
+    fail("could not run iyi checker '#{compiler}' (error #{checked.code}); set IYI if needed")
+  else
+    fail("could not run iyi checker")
+  end
+  built = Process.run(compiler, ["build", source, "-o", output])
+  if built.is_a?(ProcessResult)
+    print built.stdout
+    STDERR.print built.stderr
+    return built.exit_code
+  end
+  if built.is_a?(ProcessError)
+    fail("could not run iyi builder '#{compiler}' (error #{built.code}); set IYI if needed")
+  end
+  fail("could not run iyi builder")
+end
+
+pub def switch_command(arguments : Array(String)) : Int32
+  py = ENV.fetch("PYTHON", "python3")
+  status = Process.run(py, [root + "/src/adapter/python/switch.py"] + arguments)
+  if status.is_a?(ProcessResult)
+    print status.stdout
+    STDERR.print status.stderr
+    return status.exit_code
+  end
+  fail("could not run '#{py}'")
+end
+
+pub def bench_function(name : String) : Int32
+  py = ENV.fetch("PYTHON", "python3")
+  status = Process.run(py, [root + "/src/adapter/python/bench.py", name])
+  if status.is_a?(ProcessResult)
+    print status.stdout
+    STDERR.print status.stderr
+    return status.exit_code
+  end
+  fail("could not run '#{py}'")
+end

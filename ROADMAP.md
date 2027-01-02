@@ -35,6 +35,7 @@ The following are deliberately **out of scope for 1.0**:
 | 0.7 | Done. `selftest` passed 16/16. `format` and `parse` from bytes (recorded from its tests), `clamp`, `inRange` and `capitalize` from es-toolkit. Limits: function declarations only; no Jest or Vitest; `analyze` treats every top-level `var` or `let` as global state. |
 | 0.8 | Done. Skill file (an unfamiliar agent migrated a JavaScript function with it, unaided), `--json`, MCP server, `go` and `doctor`. Limits: `--json` wraps the text output; `go` profiles Python and Node only. |
 | 0.9 | Done. Files, HTTP mode, `--normalize`, and reports for semver, marked and json-server in `reports/`. Limits: text files only; HTTP mode does not compare files the server writes. |
+| 1.0 | `v1.0.0-rc1`: Apache-2.0, reference, documentation, packages and CI. Done when CI is green on both systems. |
 
 ## Experiments Before Starting
 
@@ -207,7 +208,7 @@ The three riskiest areas will be tested before the codebase grows.
 
 ### **1.0: Release**
 
-- Freeze commands, the configuration file, and the case format.
+- Freeze commands and the case format.
 - Ready-to-use packages (`.zip`) for Linux and Windows; CI is green on both.
 - Documentation: Installation, first migration, limitations, and troubleshooting.
 - A clearly written page explaining "What we do not check".

@@ -1,4 +1,4 @@
-# iyi-anything 0.1
+# iyi-anything 1.0.0-rc1
 
 Answers the question: "Does it behave the same as before?" when porting a command-line program to iyi.
 
@@ -7,6 +7,10 @@ Written with iyi 0.22.0. See the complete plan in [ROADMAP.md](ROADMAP.md).
 Tests passed on both Linux and Windows.
 
 Agents: follow [skills/iyi-anything/SKILL.md](skills/iyi-anything/SKILL.md) to migrate a function.
+
+Documentation: [installation](docs/install.md), [first migration](docs/first-migration.md),
+[reference](docs/reference.md), [troubleshooting](docs/troubleshooting.md),
+[what we do not check](docs/what-we-do-not-check.md). License: [Apache-2.0](LICENSE).
 
 ## Helpers for people and agents
 
@@ -120,7 +124,7 @@ Only `name` is required. `files` puts text files in the case folder before the p
 `record` saves every file the program creates, changes or deletes there, and `replay` compares them.
 Recordings made before this have no file list, so record again to compare files.
 
-## Function recording (Python, experimental)
+## Function recording (Python)
 
 List functions in a Python module:
 
@@ -191,7 +195,7 @@ Limits: paths in the block are absolute, so it works on this machine only. Shado
 versions one after the other, which is slower. A call that passes arguments differently from every recorded one (by name instead of position)
 is not tested by the gate, so record those forms too. Functions that change their arguments or return tuples on a recorded input are refused.
 
-## JavaScript and TypeScript (first part)
+## JavaScript and TypeScript
 
 `record`, `bridge`, `build`, `replay` and `gate` accept `.js`, `.mjs`, `.cjs` and `.ts` modules (set `NODE`
 if `node` is not on PATH; TypeScript needs Node 23.6 or newer). Exported functions only, `--inputs`

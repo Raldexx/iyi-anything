@@ -1,0 +1,103 @@
+# 'gate', and 'enable', which only works after it.
+module src/gate
+
+import std/env::{ENV}
+import std/process::{Process, ProcessResult, ProcessError}
+import src/cheat::{cheat_reason}
+import src/common::{fail, absolute, root}
+import src/units::{resolve_worker, replay_function, build_function, switch_command}
+
+pub def gate_step(label : String, compiler : String, args : Array(String)) : Int32
+  puts "gate: #{label}"
+  result = Process.run(compiler, args)
+  if result.is_a?(ProcessResult)
+    print result.stdout
+    STDERR.print result.stderr
+    return result.exit_code
+  end
+  if result.is_a?(ProcessError)
+    fail("could not run gate step '#{label}' with '#{compiler}' (error #{result.code})")
+  end
+  fail("could not run gate step '#{label}'")
+end
+
+pub def verify_recording(py : String, name : String, cases : String, seal : String) : Bool
+  verified = Process.run(py, [root + "/src/adapter/python/fingerprint.py", "verify-unit", "iyi/#{name}/unit.json", cases, ".iyi-anything/units/#{name}/recorded-from.json", seal])
+  if verified.is_a?(ProcessResult)
+    print verified.stdout
+    STDERR.print verified.stderr
+    return verified.exit_code == 0
+  end
+  if verified.is_a?(ProcessError)
+    fail("could not verify recording integrity with '#{py}' (error #{verified.code})")
+  end
+  fail("could not verify recording integrity")
+end
+
+pub def gate_function(name : String, seal : String) : Int32
+  source = "iyi/#{name}/#{name}.iyi"
+  worker = "iyi/#{name}/#{name}"
+  cases = ".iyi-anything/units/#{name}/cases.jsonl"
+  fail("#{source} not found; run 'bridge #{name}' first") unless File.exists?(source)
+  fail("no function recording found; run 'record #{name}' first") unless File.exists?(cases)
+  py = ENV.fetch("PYTHON", "python3")
+  if !verify_recording(py, name, cases, seal)
+    puts "gate failed: recording integrity"
+    return 1
+  end
+  if File.read(source).includes?("TODO: migrate #{name}")
+    puts "gate failed: unfinished migration skeleton"
+    return 1
+  end
+  # Before any compiler step: macros run at compile time.
+  reason = cheat_reason(File.read(source))
+  if !reason.nil?
+    puts "gate failed: cheat detection, #{reason}"
+    return 1
+  end
+  compiler = ENV.fetch("IYI", "iyi")
+  steps = [
+    {"type check", ["check", "-f", "json", source]},
+    {"static analysis", ["vet", source]},
+    {"format", ["fmt", "--check", source]},
+    {"iyi tests", ["test"]},
+  ]
+  steps.each do |step|
+    code = gate_step(step[0], compiler, step[1])
+    if code != 0
+      puts "gate failed: #{step[0]} (exit #{code})"
+      return 1
+    end
+  end
+  code = build_function(name)
+  return 1 if code != 0
+  code = replay_function(name, worker)
+  return 1 if code != 0
+  hidden = Process.run(py, [root + "/src/adapter/python/hidden.py", "iyi/#{name}/unit.json", cases, "20", absolute(resolve_worker(worker))])
+  if hidden.is_a?(ProcessResult)
+    print hidden.stdout
+    STDERR.print hidden.stderr
+    if hidden.exit_code != 0
+      puts "gate failed: hidden cases"
+      return 1
+    end
+  elsif hidden.is_a?(ProcessError)
+    fail("could not run hidden cases with '#{py}' (error #{hidden.code})")
+  else
+    fail("could not run hidden cases")
+  end
+  # Tests and the worker ran project code since the first check.
+  if !verify_recording(py, name, cases, seal)
+    puts "gate failed: recording changed during the gate"
+    return 1
+  end
+  puts "gate passed: #{name}"
+  0
+end
+
+# Only a migration that passes the gate right now can be switched on.
+pub def enable_function(name : String, seal : String, mode : String) : Int32
+  code = gate_function(name, seal)
+  return code if code != 0
+  switch_command(["enable", name, mode])
+end
